@@ -1,8 +1,11 @@
-ARG BUILD_FROM=node:22-alpine
+ARG BUILD_FROM
 FROM ${BUILD_FROM}
+
+# Home Assistant's Alpine base image; Node comes from Alpine packages.
+# Node 18+ is enough (built-in fetch and zlib, no npm dependencies).
+RUN apk add --no-cache nodejs
 
 WORKDIR /app
 COPY app/ /app/
 
-# No npm dependencies: Node 22 has fetch and zlib built in.
 CMD ["node", "/app/recorder.mjs"]
