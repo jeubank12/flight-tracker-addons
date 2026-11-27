@@ -1,0 +1,37 @@
+# Flight Tracker
+
+Phase 1: a recorder. It polls a public ADS-B aggregator (adsb.lol by
+default, adsb.fi as an alternative) and saves compact, compressed snapshots so
+the ranking and prediction logic can later be tuned against real traffic.
+
+## Output
+
+```
+/share/flight_tracker/recordings/YYYY-MM-DD/HH.ndjson.gz   (UTC hours)
+/share/flight_tracker/status.json                          (counters, last error)
+```
+
+Each line is one snapshot:
+
+```json
+{"ts":1795800000000,"kind":"point","src":"adsb_lol","now":1795799999800,"ac":[{"hex":"a1b2c3","flight":"SKW1234","t":"CRJ7","lat":38.8,"lon":-104.7,"alt_baro":7800,"gs":160,"track":172,"baro_rate":-700}]}
+```
+
+`kind` is `point` (everything within `radius_nm` of the center) or `mil`
+(the global military feed, filtered to `mil_radius_nm`).
+
+Read a file with `zcat HH.ndjson.gz` (the file is a series of gzip members,
+which zcat and Python's `gzip` module both handle).
+
+## Options
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `center_lat`, `center_lon` | 38.90, -104.80 | Between USAFA and COS. |
+| `radius_nm` | 35 | Covers USAFA, COS and the approach paths. |
+| `poll_seconds` | 10 | Backs off automatically on errors or HTTP 429. |
+| `mil_poll_seconds` | 60 | Set 0 to disable the military feed. |
+| `mil_radius_nm` | 250 | 0 keeps the whole global military feed. |
+| `source` | adsb_lol | or adsb_fi |
+| `retention_mb` | 1500 | Oldest hours are deleted past this. |
+| `contact` | empty | Optional email/URL added to the User-Agent, a courtesy to the feed operators. |

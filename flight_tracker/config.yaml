@@ -1,0 +1,36 @@
+name: Flight Tracker
+version: "0.1.0"
+slug: flight_tracker
+description: Records nearby ADS-B traffic (later also ranks flights and serves frames for the LED board).
+url: https://github.com/jeubank12/flight-tracker-addons
+arch:
+  - aarch64
+  - amd64
+init: false
+boot: auto
+watchdog: false
+map:
+  - share:rw
+options:
+  # Recording area (center and radius).
+  center_lat: 38.90
+  center_lon: -104.80
+  radius_nm: 35
+  poll_seconds: 10
+  mil_poll_seconds: 60
+  mil_radius_nm: 250
+  source: adsb_lol
+  retention_mb: 1500
+  output_dir: /share/flight_tracker/recordings
+  contact: ""
+schema:
+  center_lat: float(-90,90)
+  center_lon: float(-180,180)
+  radius_nm: int(1,250)
+  poll_seconds: int(3,300)
+  mil_poll_seconds: int(15,3600)
+  mil_radius_nm: int(0,3000)
+  source: list(adsb_lol|adsb_fi)
+  retention_mb: int(50,20000)
+  output_dir: str
+  contact: str?
