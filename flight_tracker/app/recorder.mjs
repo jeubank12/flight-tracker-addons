@@ -15,9 +15,9 @@
 import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
-import { writeDigest, localDayOf, localHourOf } from "./digest.mjs";
+import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -41,6 +41,12 @@ const DEFAULTS = {
   output_dir: "/share/flight_tracker/recordings",
   digest_dir: "/share/flight_tracker/digests",
   timezone: "America/Denver",
+  view_main: "0-359",
+  view_rare: "",
+  view_min_elevation_deg: 2,
+  view_max_elevation_deg: 35,
+  view_max_nm: 25,
+  view_height_m: 2,
   contact: "",
 };
 
@@ -397,6 +403,52 @@ async function pollLoop(kind, opts, writer, stats, signal) {
   }
 }
 
+// ---------- home location ----------
+//
+// Read from Home Assistant's own configuration so the coordinates never live
+// in this repo, the add-on options or the logs.
+
+export async function loadHome(log) {
+  const token = process.env.SUPERVISOR_TOKEN;
+  if (process.env.FT_HOME_JSON) return JSON.parse(process.env.FT_HOME_JSON); // tests only
+  if (!token) {
+    log("home location: no SUPERVISOR_TOKEN (homeassistant_api off?); window section disabled");
+    return null;
+  }
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      const res = await fetch("http://supervisor/core/api/config", {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const c = await res.json();
+      if (typeof c.latitude !== "number" || typeof c.longitude !== "number") throw new Error("no latitude/longitude in config");
+      const elevM = typeof c.elevation === "number" ? c.elevation : 1900;
+      log(`home location: read from Home Assistant (elevation ${Math.round(elevM)} m)`);
+      return { lat: c.latitude, lon: c.longitude, elevM };
+    } catch (e) {
+      log(`home location: attempt ${attempt} failed (${e.message})`);
+      await new Promise((r) => setTimeout(r, Math.min(60_000, 5_000 * attempt)));
+    }
+  }
+  log("home location: giving up for now; window section disabled until restart");
+  return null;
+}
+
+export function buildView(opts, home) {
+  if (!home) return null;
+  return {
+    home,
+    main: parseWedge(opts.view_main),
+    rare: parseWedge(opts.view_rare),
+    minEl: opts.view_min_elevation_deg,
+    maxEl: opts.view_max_elevation_deg,
+    maxNm: opts.view_max_nm,
+    heightM: opts.view_height_m,
+  };
+}
+
 // ---------- main ----------
 
 export async function main() {
@@ -468,6 +520,8 @@ export async function main() {
   process.on("SIGINT", () => stop("SIGINT"));
 
   // Daily digests: today every hour, plus yesterday shortly after midnight.
+  let view = null;
+  loadHome(log).then((home) => { view = buildView(opts, home); });
   let digesting = false;
   async function digests(includeYesterday) {
     if (digesting) return;
@@ -479,9 +533,11 @@ export async function main() {
       for (const day of days) {
         await writer.flush();
         const t0 = Date.now();
-        const dg = await writeDigest({ recordingsDir: dir, digestsDir: opts.digest_dir, day, tz: opts.timezone });
+        const dg = await writeDigest({ recordingsDir: dir, digestsDir: opts.digest_dir, day, tz: opts.timezone, view });
         log(`digest ${day}: ${dg.totals.tracks} tracks, ${dg.totals.military} military, ` +
-            `${dg.totals.arrivals} COS arrivals (${Date.now() - t0} ms)`);
+            `${dg.totals.arrivals} COS arrivals` +
+            (dg.view ? `, ${dg.view.inView} in window view (+${dg.view.rareCount} rare)` : ", no window view") +
+            ` (${Date.now() - t0} ms)`);
       }
     } catch (e) {
       log(`digest error: ${e.stack || e.message}`);

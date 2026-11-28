@@ -78,6 +78,45 @@ export function distanceNm(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+export function bearingDeg(lat1, lon1, lat2, lon2) {
+  const r = (x) => (x * Math.PI) / 180;
+  const y = Math.sin(r(lon2 - lon1)) * Math.cos(r(lat2));
+  const x = Math.cos(r(lat1)) * Math.sin(r(lat2)) - Math.sin(r(lat1)) * Math.cos(r(lat2)) * Math.cos(r(lon2 - lon1));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+/** "45-90" -> [45, 90]; wraps through north if the first number is larger ("330-20"). */
+export function parseWedge(spec) {
+  const m = /^\s*(\d{1,3}(?:\.\d+)?)\s*-\s*(\d{1,3}(?:\.\d+)?)\s*$/.exec(spec || "");
+  if (!m) return null;
+  return [Number(m[1]) % 360, Number(m[2]) % 360];
+}
+
+export function inWedge(az, wedge) {
+  if (!wedge) return false;
+  const [a, b] = wedge;
+  return a <= b ? az >= a && az <= b : az >= a || az <= b;
+}
+
+const EARTH_EFFECTIVE_M = 6371000 * (7 / 6); // standard refraction
+
+/**
+ * Where an aircraft appears from the observer: compass bearing, angle above
+ * the horizon (with earth curvature and refraction), and ground distance.
+ */
+export function lookAngles(view, lat, lon, altFtMsl) {
+  const nm = distanceNm(view.home.lat, view.home.lon, lat, lon);
+  const d = nm * 1852;
+  const h = altFtMsl * 0.3048 - (view.home.elevM + view.heightM);
+  const el = (Math.atan2(h - (d * d) / (2 * EARTH_EFFECTIVE_M), d) * 180) / Math.PI;
+  return { az: bearingDeg(view.home.lat, view.home.lon, lat, lon), el, nm };
+}
+
+function compassWord(az) {
+  const names = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  return names[Math.round(az / 22.5) % 16];
+}
+
 /** Runway end an aircraft is lined up with, from its track (COS: 17L/R-35L/R, 13-31). */
 export function cosRunway(trackDeg) {
   if (typeof trackDeg !== "number") return "?";
@@ -133,11 +172,20 @@ function newTrack(ac, ts) {
     cos: null,   // {nm, ts, alt}
     cosEvent: null, // {kind: "arrival"|"departure"|"overflight-low", ts, runway}
     emergency: new Set(),
+    vis: { main: null, rare: null }, // {first, last, best: {ts, az, el, nm, alt}}
     _prevAlt: null,
   };
 }
 
-function updateTrack(tr, ac, ts) {
+function noteVisible(slot, ts, look, alt) {
+  const best = { ts, az: look.az, el: look.el, nm: look.nm, alt };
+  if (!slot) return { first: ts, last: ts, best };
+  slot.last = ts;
+  if (look.el > slot.best.el) slot.best = best;
+  return slot;
+}
+
+function updateTrack(tr, ac, ts, view) {
   tr.last = ts;
   tr.points++;
   if (ac.flight) tr.callsigns.add(ac.flight);
@@ -161,6 +209,17 @@ function updateTrack(tr, ac, ts) {
     const dC = distanceNm(lat, lon, PLACES.cos.lat, PLACES.cos.lon);
     if (!tr.cos || dC < tr.cos.nm) tr.cos = { nm: dC, ts, alt: onGround ? "ground" : alt };
 
+    // Window visibility: prefer geometric altitude (GPS, roughly MSL) over
+    // pressure altitude, which drifts with the weather.
+    const altMsl = typeof ac.alt_geom === "number" ? ac.alt_geom : onGround ? null : alt;
+    if (view && altMsl !== null) {
+      const look = lookAngles(view, lat, lon, altMsl);
+      if (look.el >= view.minEl && look.el <= view.maxEl && look.nm <= view.maxNm) {
+        if (inWedge(look.az, view.main)) tr.vis.main = noteVisible(tr.vis.main, ts, look, altMsl);
+        else if (inWedge(look.az, view.rare)) tr.vis.rare = noteVisible(tr.vis.rare, ts, look, altMsl);
+      }
+    }
+
     // COS arrival / departure: low and close to the field.
     if (!tr.cosEvent && dC <= COS_NEAR_NM && (onGround || (alt !== null && alt <= COS_LOW_FT))) {
       const rate = ac.baro_rate ?? ac.geom_rate;
@@ -175,7 +234,7 @@ function updateTrack(tr, ac, ts) {
   if (alt !== null && !onGround) tr._prevAlt = alt;
 }
 
-export async function buildDigest({ recordingsDir, day, tz }) {
+export async function buildDigest({ recordingsDir, day, tz, view = null }) {
   const [start, end] = localDayBounds(day, tz);
   const live = new Map(); // hex -> current track
   const done = [];
@@ -208,7 +267,7 @@ export async function buildDigest({ recordingsDir, day, tz }) {
             hourly[localHourOf(rec.ts, tz)]++;
           }
         }
-        updateTrack(tr, ac, rec.ts);
+        updateTrack(tr, ac, rec.ts, view);
       }
     }
   }
@@ -229,6 +288,12 @@ export async function buildDigest({ recordingsDir, day, tz }) {
     cos: t.cos && { ...t.cos, nm: Math.round(t.cos.nm * 10) / 10 },
     cosEvent: t.cosEvent,
     emergency: [...t.emergency],
+    visible: (() => {
+      const v = t.vis.main ? { zone: "main", ...t.vis.main } : t.vis.rare ? { zone: "rare", ...t.vis.rare } : null;
+      if (!v) return null;
+      const b = v.best;
+      return { ...v, best: { ...b, az: Math.round(b.az), el: Math.round(b.el * 10) / 10, nm: Math.round(b.nm * 10) / 10 } };
+    })(),
   }));
 
   const byFirst = (a, b) => a.first - b.first;
@@ -240,6 +305,17 @@ export async function buildDigest({ recordingsDir, day, tz }) {
   const arrivals = tracks.filter((t) => t.cosEvent?.kind === "arrival").sort((a, b) => a.cosEvent.ts - b.cosEvent.ts);
   const departures = tracks.filter((t) => t.cosEvent?.kind === "departure").sort((a, b) => a.cosEvent.ts - b.cosEvent.ts);
   const emergencies = tracks.filter((t) => t.emergency.length).sort(byFirst);
+
+  const byVisible = (a, b) => a.visible.first - b.visible.first;
+  const inView = tracks.filter((t) => t.visible?.zone === "main").sort(byVisible);
+  const rareView = tracks.filter((t) => t.visible?.zone === "rare").sort(byVisible);
+  const arrivalsInView = {};
+  for (const t of arrivals) {
+    const k = `landing ${t.cosEvent.runway}`;
+    arrivalsInView[k] ??= { seen: 0, total: 0 };
+    arrivalsInView[k].total++;
+    if (t.visible?.zone === "main") arrivalsInView[k].seen++;
+  }
 
   const runwayCounts = {};
   for (const t of [...arrivals, ...departures]) {
@@ -256,7 +332,11 @@ export async function buildDigest({ recordingsDir, day, tz }) {
     hourlyNewAircraft: hourly,
     runwayCounts,
     typeCounts,
-    military, civilMil, usafaLow, arrivals, departures, emergencies,
+    view: view && {
+      main: view.main, rare: view.rare, minEl: view.minEl, maxEl: view.maxEl, maxNm: view.maxNm,
+      inView: inView.length, rareCount: rareView.length, arrivalsInView,
+    },
+    military, civilMil, usafaLow, arrivals, departures, emergencies, inView, rareView,
   };
 }
 
@@ -305,8 +385,41 @@ export function renderMarkdown(dg) {
   } else L.push("None within range.");
   L.push("");
 
+  if (dg.view) {
+    const v = dg.view;
+    const w = (x) => (x ? `${x[0]}–${x[1]}°` : "none");
+    L.push(`## Visible from the window (${dg.inView.length}, plus ${dg.rareView.length} rare)`, "",
+      `_Main view ${w(v.main)}, rare ${w(v.rare)}; ${v.minEl}°–${v.maxEl}° above the horizon; within ${v.maxNm} nm. ` +
+      `"Height" is the highest it appeared above the horizon._`, "");
+    const arr = Object.entries(v.arrivalsInView);
+    if (arr.length) L.push(`COS arrivals in view: ${arr.map(([k, x]) => `${k}: ${x.seen} of ${x.total}`).join(", ")}.`, "");
+    const row = (t) => {
+      const b = t.visible.best;
+      const dur = Math.round((t.visible.last - t.visible.first) / 60000);
+      const note = [t.military && !t.civilRegMilitary ? "**military**" : t.civilRegMilitary ? "mil-flagged civil" : "",
+        t.cosEvent ? `COS ${t.cosEvent.kind} ${t.cosEvent.runway}` : "", t.emergency.length ? `**${t.emergency.join(", ")}**` : ""]
+        .filter(Boolean).join(", ");
+      return `| ${T(t.visible.first)}${dur ? ` (${dur} min)` : ""} | ${who(t)} | ${compassWord(b.az)} ${b.az}° | ` +
+        `${b.el}° | ${b.nm} nm | ${altStr(b.alt)} | ${note} |`;
+    };
+    if (dg.inView.length) {
+      L.push("| In view | Aircraft | Direction | Height | Distance | Altitude | Note |", "|---|---|---|---|---|---|---|");
+      for (const t of dg.inView.slice(0, 40)) L.push(row(t));
+      if (dg.inView.length > 40) L.push(`| …and ${dg.inView.length - 40} more | | | | | | |`);
+    } else L.push("Nothing in view.");
+    L.push("");
+    if (dg.rareView.length) {
+      L.push("Rare view (second window):", "", "| In view | Aircraft | Direction | Height | Distance | Altitude | Note |", "|---|---|---|---|---|---|---|");
+      for (const t of dg.rareView.slice(0, 15)) L.push(row(t));
+      if (dg.rareView.length > 15) L.push(`| …and ${dg.rareView.length - 15} more | | | | | | |`);
+      L.push("");
+    }
+  } else {
+    L.push("## Visible from the window", "", "_Home location unavailable; section skipped._", "");
+  }
+
   L.push(`## Military-flagged, civil registration (${dg.civilMil.length})`, "",
-    "_Usually Civil Air Patrol. Kept separate so they don't crowd out real military traffic._", "");
+    "_Civil-registered aircraft flagged military, such as the USAF Aero Club or Civil Air Patrol. Kept separate so they don't crowd out real military traffic._", "");
   for (const t of dg.civilMil) {
     L.push(`- ${T(t.first)}–${T(t.last)} ${who(t)}${t.operator ? ` (${t.operator})` : ""}: ` +
       `closest to USAFA ${t.usafa?.nm ?? "?"} nm, to COS ${t.cos?.nm ?? "?"} nm`);
@@ -351,8 +464,8 @@ export function renderMarkdown(dg) {
   return L.join("\n");
 }
 
-export async function writeDigest({ recordingsDir, digestsDir, day, tz }) {
-  const dg = await buildDigest({ recordingsDir, day, tz });
+export async function writeDigest({ recordingsDir, digestsDir, day, tz, view = null }) {
+  const dg = await buildDigest({ recordingsDir, day, tz, view });
   await fs.mkdir(digestsDir, { recursive: true });
   await fs.writeFile(path.join(digestsDir, `${day}.md`), renderMarkdown(dg));
   await fs.writeFile(path.join(digestsDir, `${day}.json`), JSON.stringify(dg));

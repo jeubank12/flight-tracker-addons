@@ -1,5 +1,5 @@
 name: Flight Tracker
-version: "0.2.1"
+version: "0.3.0"
 slug: flight_tracker
 description: Records nearby ADS-B traffic and writes daily digests (later also ranks flights and serves frames for the LED board).
 url: https://github.com/jeubank12/flight-tracker-addons
@@ -8,6 +8,7 @@ arch:
   - amd64
 init: false
 boot: auto
+homeassistant_api: true
 map:
   - share:rw
 options:
@@ -26,6 +27,13 @@ options:
   output_dir: /share/flight_tracker/recordings
   digest_dir: /share/flight_tracker/digests
   timezone: America/Denver
+  # Window views, as compass bearings from the Home Assistant home location.
+  view_main: "0-359"
+  view_rare: ""
+  view_min_elevation_deg: 2
+  view_max_elevation_deg: 35
+  view_max_nm: 25
+  view_height_m: 2
   contact: ""
 schema:
   center_lat: float(-90,90)
@@ -41,4 +49,10 @@ schema:
   output_dir: str
   digest_dir: str
   timezone: str
+  view_main: match(^\s*\d{1,3}(\.\d+)?\s*-\s*\d{1,3}(\.\d+)?\s*$)
+  view_rare: str?
+  view_min_elevation_deg: float(-5,45)
+  view_max_elevation_deg: float(1,90)
+  view_max_nm: int(1,100)
+  view_height_m: float(0,100)
   contact: str?

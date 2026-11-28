@@ -45,4 +45,17 @@ which zcat and Python's `gzip` module both handle).
 | `retention_mb` | 1500 | Oldest hours are deleted past this. |
 | `digest_dir` | /share/flight_tracker/digests | |
 | `timezone` | America/Denver | Local day boundaries for digests. |
+| `view_main` | 0-359 | Compass bearings (from the home location) of the main window view. Wraps through north if the first number is larger, e.g. 330-20. |
+| `view_rare` | empty | Optional second view, shown separately as rare sightings. Empty disables it. |
+| `view_min_elevation_deg` | 2 | Lowest visible angle above the horizon (trees, roofs). Update once measured. |
+| `view_max_elevation_deg` | 35 | Highest angle visible through the window from the viewing position. |
+| `view_max_nm` | 25 | Ignore anything farther than this. |
+| `view_height_m` | 2 | Eye height above ground. |
 | `contact` | empty | Optional email/URL added to the User-Agent, a courtesy to the feed operators. |
+
+## Home location
+
+The window section uses the latitude, longitude and elevation configured in
+Home Assistant (Settings → System → General), read at startup through the
+Supervisor API. The coordinates are not stored in this repo, the add-on
+options, the logs or the digests.
