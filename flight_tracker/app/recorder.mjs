@@ -16,7 +16,7 @@ import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -33,7 +33,9 @@ const DEFAULTS = {
   poll_seconds: 10,
   mil_poll_seconds: 60,
   mil_radius_nm: 250,
-  source: "adsb_lol",
+  source: "adsb_fi",
+  fallback_source: "adsb_lol",
+  adsblol_api_key: "",
   retention_mb: 1500,
   output_dir: "/share/flight_tracker/recordings",
   contact: "",
@@ -65,15 +67,77 @@ const SOURCES = {
   },
 };
 
-function sourceUrl(opts, kind) {
-  const src = SOURCES[opts.source] || SOURCES.adsb_lol;
-  // FT_BASE_URL lets tests point at a local mock server.
-  const base = process.env.FT_BASE_URL || src.base;
+export function sourceUrl(opts, name, kind) {
+  const src = SOURCES[name];
+  // FT_BASE_URL lets tests point at a local mock server (all sources share it).
+  const base = process.env[`FT_BASE_URL_${name.toUpperCase()}`] || process.env.FT_BASE_URL || src.base;
   const p =
     kind === "mil"
       ? src.mil()
       : src.point(opts.center_lat.toFixed(4), opts.center_lon.toFixed(4), opts.radius_nm);
   return base + p;
+}
+
+// Sources to try, in order. adsb.fi is the default primary: adsb.lol allows
+// only ~500 keyless requests per IP per day, which a 10 s poll uses up in
+// about an hour, so it serves as a fallback unless an API key is configured.
+export function sourceOrder(opts) {
+  const order = [opts.source, opts.fallback_source].filter(
+    (s, i, a) => s && s !== "none" && SOURCES[s] && a.indexOf(s) === i
+  );
+  return order.length ? order : ["adsb_fi"];
+}
+
+function sourceHeaders(opts, name) {
+  const h = { "User-Agent": userAgent(opts), Accept: "application/json" };
+  if (name === "adsb_lol" && opts.adsblol_api_key) h["x-api-key"] = opts.adsblol_api_key;
+  return h;
+}
+
+// ---------- source cooldowns ----------
+//
+// Shared by both poll loops: when a source rate-limits or blocks us, stop
+// asking it (rejected requests can still count against a quota) and use the
+// next source until the cooldown ends.
+
+const cooldowns = new Map(); // source -> { until: ms, strikes: n, reason }
+
+function nextUtcMidnight(now) {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 1);
+}
+
+export function noteSourceFailure(name, err, now = Date.now()) {
+  const prev = cooldowns.get(name) || { strikes: 0 };
+  let until;
+  if (err.status === 429) {
+    const strikes = prev.strikes + 1;
+    const escalating = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000][Math.min(strikes - 1, 3)];
+    until = now + Math.max(err.retryAfterMs || 0, escalating);
+    // A daily quota: wait for the reset instead of probing all day.
+    if (/1d|day|daily/i.test(err.body || "") || (err.retryAfterMs || 0) > 60 * 60_000) {
+      until = Math.max(until, nextUtcMidnight(now));
+    }
+    cooldowns.set(name, { until, strikes, reason: `429 ${(err.body || "").slice(0, 80)}`.trim() });
+  } else if (err.status === 403 || err.status === 401) {
+    until = now + 15 * 60_000;
+    cooldowns.set(name, { until, strikes: prev.strikes + 1, reason: `HTTP ${err.status}` });
+  } else {
+    return null; // network blips and 5xx: retry normally, no cooldown
+  }
+  return cooldowns.get(name);
+}
+
+function noteSourceSuccess(name) {
+  cooldowns.delete(name);
+}
+
+export function availableSources(opts, now = Date.now()) {
+  return sourceOrder(opts).filter((s) => !(cooldowns.get(s)?.until > now));
+}
+
+function earliestCooldownEnd(opts) {
+  return Math.min(...sourceOrder(opts).map((s) => cooldowns.get(s)?.until ?? Infinity));
 }
 
 function userAgent(opts) {
@@ -243,14 +307,19 @@ function log(msg) {
   console.log(`${new Date().toISOString()} ${msg}`);
 }
 
-export async function fetchSnapshot(url, ua) {
-  const res = await fetch(url, {
-    headers: { "User-Agent": ua, Accept: "application/json" },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
+export async function fetchSnapshot(url, headers) {
+  let res;
+  try {
+    res = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  } catch (e) {
+    // Node's "fetch failed" hides the real reason (DNS, reset, TLS) in cause.
+    const why = e.cause?.code || e.cause?.message;
+    throw new Error(why ? `${e.message} (${why})` : e.message);
+  }
   if (!res.ok) {
     const err = new Error(`HTTP ${res.status}`);
     err.status = res.status;
+    err.body = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
     const ra = Number(res.headers.get("retry-after"));
     if (Number.isFinite(ra) && ra > 0) err.retryAfterMs = ra * 1000;
     throw err;
@@ -262,33 +331,50 @@ export async function fetchSnapshot(url, ua) {
 
 async function pollLoop(kind, opts, writer, stats, signal) {
   const baseMs = (kind === "mil" ? opts.mil_poll_seconds : opts.poll_seconds) * 1000;
-  const url = sourceUrl(opts, kind);
-  const ua = userAgent(opts);
   let failures = 0;
-  log(`${kind}: polling ${url} every ${baseMs / 1000}s`);
+  log(`${kind}: polling every ${baseMs / 1000}s via ${sourceOrder(opts).join(" then ")}`);
 
   while (!signal.aborted) {
     const started = Date.now();
     let waitMs = baseMs;
-    try {
-      const body = await fetchSnapshot(url, ua);
-      let ac = body.ac.map(trimAircraft);
-      if (kind === "mil") ac = filterMil(ac, opts);
-      writer.append({ ts: started, kind, src: opts.source, now: body.now, ac });
-      stats[kind].ok++;
-      stats[kind].aircraft += ac.length;
-      stats.lastOk = new Date().toISOString();
-      if (failures) log(`${kind}: recovered after ${failures} failure(s)`);
-      failures = 0;
-    } catch (e) {
-      failures++;
-      stats[kind].err++;
-      stats.lastError = `${new Date().toISOString()} ${kind}: ${e.message}`;
-      waitMs = Math.min(MAX_BACKOFF_MS, baseMs * 2 ** Math.min(failures, 6));
-      if (e.retryAfterMs) waitMs = Math.max(waitMs, e.retryAfterMs);
-      // Log the first failure and then every 10th, to avoid log spam.
-      if (failures === 1 || failures % 10 === 0) {
-        log(`${kind}: ${e.message} (failure ${failures}); retrying in ${Math.round(waitMs / 1000)}s`);
+    const usable = availableSources(opts, started);
+
+    if (!usable.length) {
+      // Every source is cooling down; sleep until the first one is back.
+      waitMs = Math.max(baseMs, Math.min(earliestCooldownEnd(opts) - started, MAX_BACKOFF_MS));
+    } else {
+      const name = usable[0];
+      try {
+        const body = await fetchSnapshot(sourceUrl(opts, name, kind), sourceHeaders(opts, name));
+        let ac = body.ac.map(trimAircraft);
+        if (kind === "mil") {
+          stats.mil.raw += ac.length;
+          ac = filterMil(ac, opts);
+        }
+        writer.append({ ts: started, kind, src: name, now: body.now, ac });
+        noteSourceSuccess(name);
+        stats[kind].ok++;
+        stats[kind].aircraft += ac.length;
+        stats.bySource[name] = (stats.bySource[name] || 0) + 1;
+        stats.lastOk = new Date().toISOString();
+        if (failures) log(`${kind}: recovered via ${name} after ${failures} failure(s)`);
+        failures = 0;
+      } catch (e) {
+        failures++;
+        stats[kind].err++;
+        stats.lastError = `${new Date().toISOString()} ${kind} ${name}: ${e.message}`;
+        const cd = noteSourceFailure(name, e);
+        if (cd) {
+          log(`${kind}: ${name} ${e.message}; pausing it until ${new Date(cd.until).toISOString()}` +
+              (e.body ? ` (${e.body.slice(0, 100)})` : ""));
+          // Another source may still be usable: try it promptly.
+          waitMs = availableSources(opts).length ? 1000 : baseMs;
+        } else {
+          waitMs = Math.min(MAX_BACKOFF_MS, baseMs * 2 ** Math.min(failures, 6));
+          if (failures === 1 || failures % 10 === 0) {
+            log(`${kind}: ${name} ${e.message} (failure ${failures}); retrying in ${Math.round(waitMs / 1000)}s`);
+          }
+        }
       }
     }
     const elapsed = Date.now() - started;
@@ -309,7 +395,9 @@ export async function main() {
     version: VERSION,
     started: new Date().toISOString(),
     point: { ok: 0, err: 0, aircraft: 0 },
-    mil: { ok: 0, err: 0, aircraft: 0 },
+    mil: { ok: 0, err: 0, aircraft: 0, raw: 0 },
+    bySource: {},
+    cooldowns: {},
     lastOk: null,
     lastError: null,
     recordings: null,
@@ -317,7 +405,8 @@ export async function main() {
   const ctrl = new AbortController();
 
   log(
-    `flight tracker recorder ${VERSION}: source=${opts.source} radius=${opts.radius_nm}nm ` +
+    `flight tracker recorder ${VERSION}: sources=${sourceOrder(opts).join(",")}` +
+      `${opts.adsblol_api_key ? " (adsb.lol key set)" : ""} radius=${opts.radius_nm}nm ` +
       `mil_radius=${opts.mil_radius_nm}nm retention=${opts.retention_mb}MB dir=${dir}`
   );
 
@@ -332,6 +421,9 @@ export async function main() {
       stats.recordings = await enforceRetention(dir, opts.retention_mb * 1024 * 1024, currentFile());
       if (stats.recordings.deleted) log(`retention: deleted ${stats.recordings.deleted} old file(s)`);
     }
+    stats.cooldowns = Object.fromEntries(
+      [...cooldowns].map(([k, v]) => [k, { until: new Date(v.until).toISOString(), reason: v.reason }])
+    );
     await fs.writeFile(statusPath, JSON.stringify(stats, null, 2)).catch(() => {});
   }
 
@@ -341,7 +433,8 @@ export async function main() {
     const mb = (writer.bytesWritten / 1024 / 1024).toFixed(2);
     log(
       `summary: point ok=${stats.point.ok} err=${stats.point.err}, ` +
-        `mil ok=${stats.mil.ok} err=${stats.mil.err}, written this run=${mb}MB`
+        `mil ok=${stats.mil.ok} err=${stats.mil.err} (kept ${stats.mil.aircraft} of ${stats.mil.raw} military positions), ` +
+        `by source ${JSON.stringify(stats.bySource)}, written this run=${mb}MB`
     );
   }, SUMMARY_MS);
 

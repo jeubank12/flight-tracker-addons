@@ -1,7 +1,7 @@
 # Flight Tracker
 
-Phase 1: a recorder. It polls a public ADS-B aggregator (adsb.lol by
-default, adsb.fi as an alternative) and saves compact, compressed snapshots so
+Phase 1: a recorder. It polls a public ADS-B aggregator (adsb.fi by
+default, falling back to adsb.lol) and saves compact, compressed snapshots so
 the ranking and prediction logic can later be tuned against real traffic.
 
 ## Output
@@ -32,6 +32,8 @@ which zcat and Python's `gzip` module both handle).
 | `poll_seconds` | 10 | Backs off automatically on errors or HTTP 429. |
 | `mil_poll_seconds` | 60 | Set 0 to disable the military feed. |
 | `mil_radius_nm` | 250 | 0 keeps the whole global military feed. |
-| `source` | adsb_lol | or adsb_fi |
+| `source` | adsb_fi | Primary feed. adsb.fi allows ~1 request/s for personal use (attribution required on anything shown publicly). |
+| `fallback_source` | adsb_lol | Used while the primary is rate-limited. Keyless adsb.lol allows only ~500 requests/day per IP. |
+| `adsblol_api_key` | empty | adsb.lol feeder key (sent as `x-api-key`), which raises its limits. |
 | `retention_mb` | 1500 | Oldest hours are deleted past this. |
 | `contact` | empty | Optional email/URL added to the User-Agent, a courtesy to the feed operators. |
