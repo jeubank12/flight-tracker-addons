@@ -17,7 +17,7 @@ import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -409,10 +409,16 @@ async function pollLoop(kind, opts, writer, stats, signal) {
 // in this repo, the add-on options or the logs.
 
 export async function loadHome(log) {
-  const token = process.env.SUPERVISOR_TOKEN;
+  // s6-overlay (the HA base image's init) can start CMD with a reset
+  // environment; it keeps a copy of the container environment on disk.
+  let token = process.env.SUPERVISOR_TOKEN || process.env.HASSIO_TOKEN;
+  for (const f of ["/run/s6/container_environment/SUPERVISOR_TOKEN", "/var/run/s6/container_environment/SUPERVISOR_TOKEN"]) {
+    if (token) break;
+    try { token = readFileSync(f, "utf8").trim(); } catch {}
+  }
   if (process.env.FT_HOME_JSON) return JSON.parse(process.env.FT_HOME_JSON); // tests only
   if (!token) {
-    log("home location: no SUPERVISOR_TOKEN (homeassistant_api off?); window section disabled");
+    log("home location: no Supervisor token found (homeassistant_api off?); window section disabled");
     return null;
   }
   for (let attempt = 1; attempt <= 10; attempt++) {
