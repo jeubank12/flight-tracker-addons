@@ -36,12 +36,14 @@ function tzOffsetMs(utcMs, tz) {
       hour: "2-digit", minute: "2-digit", second: "2-digit",
     }).formatToParts(new Date(utcMs)).map((p) => [p.type, p.value])
   );
-  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute, +parts.second);
+  if (!Number.isFinite(asUtc)) throw new Error(`cannot resolve time zone ${tz}`);
   return asUtc - Math.floor(utcMs / 1000) * 1000;
 }
 
 /** UTC ms bounds [start, end) of local calendar day `day` (YYYY-MM-DD) in `tz`. */
 export function localDayBounds(day, tz) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`bad day "${day}"`);
   const [y, m, d] = day.split("-").map(Number);
   const startOf = (Y, M, D) => {
     const guess = Date.UTC(Y, M - 1, D);
@@ -52,9 +54,14 @@ export function localDayBounds(day, tz) {
   return [startOf(y, m, d), startOf(y, m, d + 1)];
 }
 
+// Locale-independent on purpose: Alpine's Node may ship without full ICU
+// locale data, so "en-CA" style YYYY-MM-DD formatting can't be relied on.
 export function localDayOf(utcMs, tz) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
-    .format(new Date(utcMs));
+  return new Date(utcMs + tzOffsetMs(utcMs, tz)).toISOString().slice(0, 10);
+}
+
+export function localHourOf(utcMs, tz) {
+  return new Date(utcMs + tzOffsetMs(utcMs, tz)).getUTCHours();
 }
 
 function fmtTime(ms, tz) {
@@ -198,8 +205,7 @@ export async function buildDigest({ recordingsDir, day, tz }) {
           tr = newTrack(ac, rec.ts);
           live.set(ac.hex, tr);
           if (rec.kind === "point") {
-            const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date(rec.ts)));
-            hourly[h % 24]++;
+            hourly[localHourOf(rec.ts, tz)]++;
           }
         }
         updateTrack(tr, ac, rec.ts);

@@ -15,9 +15,9 @@
 import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
-import { writeDigest, localDayOf } from "./digest.mjs";
+import { writeDigest, localDayOf, localHourOf } from "./digest.mjs";
 
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -492,8 +492,7 @@ export async function main() {
   const DIGEST_MS = Number(process.env.FT_DIGEST_MS) || 60 * 60_000;
   setTimeout(() => digests(true), Number(process.env.FT_DIGEST_DELAY_MS) || 60_000);
   setInterval(() => {
-    const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: opts.timezone, hour: "numeric", hourCycle: "h23" }).format(new Date()));
-    digests(hour < 2);
+    digests(localHourOf(Date.now(), opts.timezone) < 2);
   }, DIGEST_MS);
 
   await housekeeping(true);
