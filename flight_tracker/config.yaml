@@ -1,7 +1,7 @@
 name: Flight Tracker
-version: "0.1.4"
+version: "0.2.0"
 slug: flight_tracker
-description: Records nearby ADS-B traffic (later also ranks flights and serves frames for the LED board).
+description: Records nearby ADS-B traffic and writes daily digests (later also ranks flights and serves frames for the LED board).
 url: https://github.com/jeubank12/flight-tracker-addons
 arch:
   - aarch64
@@ -24,6 +24,8 @@ options:
   adsblol_api_key: ""
   retention_mb: 1500
   output_dir: /share/flight_tracker/recordings
+  digest_dir: /share/flight_tracker/digests
+  timezone: America/Denver
   contact: ""
 schema:
   center_lat: float(-90,90)
@@ -37,4 +39,6 @@ schema:
   adsblol_api_key: password?
   retention_mb: int(50,20000)
   output_dir: str
+  digest_dir: str
+  timezone: str
   contact: str?

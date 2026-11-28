@@ -15,8 +15,9 @@
 import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
+import { writeDigest, localDayOf } from "./digest.mjs";
 
-const VERSION = "0.1.4";
+const VERSION = "0.2.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -38,6 +39,8 @@ const DEFAULTS = {
   adsblol_api_key: "",
   retention_mb: 1500,
   output_dir: "/share/flight_tracker/recordings",
+  digest_dir: "/share/flight_tracker/digests",
+  timezone: "America/Denver",
   contact: "",
 };
 
@@ -463,6 +466,35 @@ export async function main() {
   };
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
+
+  // Daily digests: today every hour, plus yesterday shortly after midnight.
+  let digesting = false;
+  async function digests(includeYesterday) {
+    if (digesting) return;
+    digesting = true;
+    try {
+      const now = Date.now();
+      const days = [localDayOf(now, opts.timezone)];
+      if (includeYesterday) days.unshift(localDayOf(now - 24 * 3_600_000, opts.timezone));
+      for (const day of days) {
+        await writer.flush();
+        const t0 = Date.now();
+        const dg = await writeDigest({ recordingsDir: dir, digestsDir: opts.digest_dir, day, tz: opts.timezone });
+        log(`digest ${day}: ${dg.totals.tracks} tracks, ${dg.totals.military} military, ` +
+            `${dg.totals.arrivals} COS arrivals (${Date.now() - t0} ms)`);
+      }
+    } catch (e) {
+      log(`digest error: ${e.stack || e.message}`);
+    } finally {
+      digesting = false;
+    }
+  }
+  const DIGEST_MS = Number(process.env.FT_DIGEST_MS) || 60 * 60_000;
+  setTimeout(() => digests(true), Number(process.env.FT_DIGEST_DELAY_MS) || 60_000);
+  setInterval(() => {
+    const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: opts.timezone, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+    digests(hour < 2);
+  }, DIGEST_MS);
 
   await housekeeping(true);
   const loops = [pollLoop("point", opts, writer, stats, ctrl.signal)];

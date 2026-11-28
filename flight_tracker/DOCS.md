@@ -9,7 +9,14 @@ the ranking and prediction logic can later be tuned against real traffic.
 ```
 /share/flight_tracker/recordings/YYYY-MM-DD/HH.ndjson.gz   (UTC hours)
 /share/flight_tracker/status.json                          (counters, last error)
+/share/flight_tracker/digests/YYYY-MM-DD.md|.json          (daily digest, local time)
 ```
+
+The digest is rebuilt hourly for the current local day (and once more for
+yesterday just after midnight). It lists military passes with closest approach
+to USAFA and COS, military-flagged civil aircraft (usually Civil Air Patrol),
+low non-military traffic near USAFA, COS arrivals and departures with runway,
+emergency squawks, busiest hours and types seen.
 
 Each line is one snapshot:
 
@@ -36,4 +43,6 @@ which zcat and Python's `gzip` module both handle).
 | `fallback_source` | adsb_lol | Used while the primary is rate-limited. Keyless adsb.lol allows only ~500 requests/day per IP. |
 | `adsblol_api_key` | empty | adsb.lol feeder key (sent as `x-api-key`), which raises its limits. |
 | `retention_mb` | 1500 | Oldest hours are deleted past this. |
+| `digest_dir` | /share/flight_tracker/digests | |
+| `timezone` | America/Denver | Local day boundaries for digests. |
 | `contact` | empty | Optional email/URL added to the User-Agent, a courtesy to the feed operators. |
