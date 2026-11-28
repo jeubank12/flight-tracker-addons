@@ -16,7 +16,7 @@ import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 
-const VERSION = "0.1.3";
+const VERSION = "0.1.4";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -325,8 +325,10 @@ export async function fetchSnapshot(url, headers) {
     throw err;
   }
   const body = await res.json();
-  if (!body || !Array.isArray(body.ac)) throw new Error("response has no ac[] array");
-  return body;
+  // adsb.lol and adsb.fi's /v2/mil use "ac"; adsb.fi's /v2/lat/.../dist uses "aircraft".
+  const list = Array.isArray(body?.ac) ? body.ac : Array.isArray(body?.aircraft) ? body.aircraft : null;
+  if (!list) throw new Error(`response has no aircraft list (keys: ${Object.keys(body || {}).join(",")})`);
+  return { ...body, ac: list, now: body.now ?? body.ctime ?? Date.now() };
 }
 
 async function pollLoop(kind, opts, writer, stats, signal) {
@@ -349,6 +351,15 @@ async function pollLoop(kind, opts, writer, stats, signal) {
         let ac = body.ac.map(trimAircraft);
         if (kind === "mil") {
           stats.mil.raw += ac.length;
+          for (const a of ac) {
+            const lat = a.lat ?? a.lastPosition?.lat, lon = a.lon ?? a.lastPosition?.lon;
+            if (typeof lat !== "number") continue;
+            const d = distanceNm(opts.center_lat, opts.center_lon, lat, lon);
+            if (stats.mil.nearestNm === null || d < stats.mil.nearestNm) {
+              stats.mil.nearestNm = Math.round(d);
+              stats.mil.nearest = `${a.flight || a.r || a.hex} ${a.t || "?"}`;
+            }
+          }
           ac = filterMil(ac, opts);
         }
         writer.append({ ts: started, kind, src: name, now: body.now, ac });
@@ -395,7 +406,7 @@ export async function main() {
     version: VERSION,
     started: new Date().toISOString(),
     point: { ok: 0, err: 0, aircraft: 0 },
-    mil: { ok: 0, err: 0, aircraft: 0, raw: 0 },
+    mil: { ok: 0, err: 0, aircraft: 0, raw: 0, nearestNm: null, nearest: null },
     bySource: {},
     cooldowns: {},
     lastOk: null,
@@ -433,7 +444,7 @@ export async function main() {
     const mb = (writer.bytesWritten / 1024 / 1024).toFixed(2);
     log(
       `summary: point ok=${stats.point.ok} err=${stats.point.err}, ` +
-        `mil ok=${stats.mil.ok} err=${stats.mil.err} (kept ${stats.mil.aircraft} of ${stats.mil.raw} military positions), ` +
+        `mil ok=${stats.mil.ok} err=${stats.mil.err} (kept ${stats.mil.aircraft} of ${stats.mil.raw} military positions; nearest since start ${stats.mil.nearestNm ?? "?"}nm ${stats.mil.nearest ?? ""}), ` +
         `by source ${JSON.stringify(stats.bySource)}, written this run=${mb}MB`
     );
   }, SUMMARY_MS);
