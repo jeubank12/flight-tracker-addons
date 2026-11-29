@@ -77,15 +77,17 @@ function fmtAlt(ft) {
   return ft >= 18000 ? `FL${Math.round(ft / 100)}` : `${Math.round(ft / 100) * 100}FT`;
 }
 
-/** Compass rose with the window wedge shaded and an arrow toward the aircraft. */
+/** Compass rose with the window wedge shaded and an arrow toward the aircraft.
+ *  view.upDeg rotates it so that bearing points up (default north). */
 function drawCompass(cv, cx, cy, r, view, az, color) {
+  const up = Number(view?.upDeg) || 0;
   // Window wedge(s) as faint spokes.
   const wedgeRays = (w, c) => {
     if (!w) return;
     let [a, b] = w;
     if (b < a) b += 360;
     for (let t = a; t <= b; t += 4) {
-      const rr = (t * Math.PI) / 180;
+      const rr = ((t - up) * Math.PI) / 180;
       for (let k = 3; k <= r - 1; k++) cv.set(cx + Math.sin(rr) * k, cy - Math.cos(rr) * k, c);
     }
   };
@@ -96,10 +98,12 @@ function drawCompass(cv, cx, cy, r, view, az, color) {
     const rr = (t * Math.PI) / 180;
     cv.set(cx + Math.sin(rr) * r, cy - Math.cos(rr) * r, COLORS.faint);
   }
-  cv.set(cx, cy - r - 2, COLORS.dim); // north tick
-  cv.set(cx, cy - r - 1, COLORS.dim);
+  // North tick, wherever north falls on the rotated rose.
+  const nr = (-up * Math.PI) / 180;
+  cv.set(cx + Math.sin(nr) * (r + 2), cy - Math.cos(nr) * (r + 2), COLORS.dim);
+  cv.set(cx + Math.sin(nr) * (r + 1), cy - Math.cos(nr) * (r + 1), COLORS.dim);
   if (typeof az !== "number") return;
-  const rr = (az * Math.PI) / 180;
+  const rr = ((az - up) * Math.PI) / 180;
   const tx = cx + Math.sin(rr) * (r - 1), ty = cy - Math.cos(rr) * (r - 1);
   cv.line(cx, cy, tx, ty, color);
   cv.rect(Math.round(tx) - 1, Math.round(ty) - 1, 3, 3, color);
@@ -160,11 +164,14 @@ export function renderFlight(cv, c, view, ts, tz) {
   const rate = ac.baro_rate ?? ac.geom_rate;
   const trend = typeof rate === "number" ? (rate > 300 ? "↑" : rate < -300 ? "↓" : "") : "";
   if (look) {
-    cv.text(tx, 37, fit(`${compassWord(look.az)} ${Math.round(look.az)}° ${look.el.toFixed(1)}°UP`, W - tx), COLORS.white);
-    cv.text(tx, 46, fit(`${look.nm.toFixed(1)}NM ${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
+    cv.text(tx, 34, fit(`${compassWord(look.az)} ${Math.round(look.az)}° ${look.el.toFixed(1)}°UP`, W - tx), COLORS.white);
+    cv.text(tx, 42, fit(`${look.nm.toFixed(1)}NM ${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
   } else {
-    cv.text(tx, 37, fit(`${c.dCos.toFixed(1)}NM FROM COS`, W - tx), COLORS.white);
-    cv.text(tx, 46, fit(`${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
+    cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, W - tx), COLORS.white);
+    cv.text(tx, 42, fit(`${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
+  }
+  if (typeof ac.gs === "number" && ac.gs >= 1) {
+    cv.text(tx, 50, fit(`${Math.round(ac.gs)}KT ${Math.round(ac.gs * 1.15078)}MPH`, W - tx), COLORS.amber);
   }
 
   // Footer: status and clock, separated by a faint rule.

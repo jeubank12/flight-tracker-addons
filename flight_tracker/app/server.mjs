@@ -70,7 +70,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         const v = getView();
         return send(res, 200, {
           version, tz: opts.timezone, pollSeconds: opts.poll_seconds,
-          view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, horizon: v.horizon || null },
+          view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, upDeg: v.upDeg, horizon: v.horizon || null },
         });
       }
       if (p === "/api/days") return send(res, 200, { days: await listDays() });
