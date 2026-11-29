@@ -4,7 +4,8 @@
 // ({home, main, rare, minEl, maxEl, maxNm, heightM}; may be null).
 // Output: scored candidates with human-readable reasons, and a chosen card.
 
-import { distanceNm, lookAngles, windowFor, travel, PLACES, cosRunway } from "./geo.mjs";
+import { distanceNm, lookAngles, windowFor, travel, PLACES, cosRunway, HIGH_FT } from "./geo.mjs";
+import { sightRangeNm } from "./sizes.mjs";
 import { NOTABLE } from "./names.mjs";
 
 export const KIND = {
@@ -14,7 +15,6 @@ export const KIND = {
 };
 
 const LOOKAHEAD_S = [15, 30, 45, 60, 75, 90, 105, 120];
-const HIGH_FT = 20000; // above this, an in-view aircraft is a contrail, not a close pass
 
 function altitudeOf(ac) {
   if (ac.alt_baro === "ground") return null;
@@ -44,7 +44,9 @@ export function scoreAircraft(ac, view) {
   const rate = ac.baro_rate ?? ac.geom_rate ?? 0;
 
   const look = view ? lookAngles(view, ac.lat, ac.lon, alt) : null;
-  const win = look ? windowFor(view, look) : null;
+  const geoWin = look ? windowFor(view, look) : null;
+  const win = look ? windowFor(view, look, ac, alt) : null;
+  const sightNm = sightRangeNm(ac, view?.sightFtPerMile);
 
   // Look ahead up to two minutes along the current track.
   let entersIn = null, entersLook = null, minUsafa = dUsafa;
@@ -54,7 +56,7 @@ export function scoreAircraft(ac, view) {
     minUsafa = Math.min(minUsafa, distanceNm(p.lat, p.lon, PLACES.usafa.lat, PLACES.usafa.lon));
     if (view && !win && entersIn === null) {
       const l = lookAngles(view, p.lat, p.lon, p.alt);
-      if (windowFor(view, l) === "main") { entersIn = s; entersLook = l; }
+      if (windowFor(view, l, ac, p.alt) === "main") { entersIn = s; entersLook = l; }
     }
   }
 
@@ -99,7 +101,8 @@ export function scoreAircraft(ac, view) {
   }
 
   if (!kind) return null;
-  return { hex: ac.hex, score: Math.round(score), kind, status, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
+  if (geoWin && !win) reasons.push(`in the window but too small to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
+  return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
 export const DEFAULT_TUNING = {

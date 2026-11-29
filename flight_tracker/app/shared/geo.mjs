@@ -1,4 +1,7 @@
 // Geometry shared by the server and the browser preview. No Node imports.
+import { sightRangeNm } from "./sizes.mjs";
+
+export const HIGH_FT = 20000; // above this, an in-view aircraft is a contrail, not a close pass
 
 const R_NM = 3440.065;
 const EARTH_EFFECTIVE_M = 6371000 * (7 / 6); // standard atmospheric refraction
@@ -129,8 +132,11 @@ export function horizonFromRings(view, rings, siteElevM) {
 }
 
 /** Which window, if any, shows this look angle: "main", "rare" or null. */
-export function windowFor(view, look) {
+export function windowFor(view, look, ac = null, altFt = null) {
   if (!view || look.el > view.maxEl || look.nm > view.maxNm) return null;
+  // Too small to pick out at this distance (contrails are exempt: high traffic
+  // is seen by its trail, not its airframe).
+  if (ac && !(altFt >= HIGH_FT) && look.nm > sightRangeNm(ac, view.sightFtPerMile)) return null;
   // A measured skyline wins where it exists; elsewhere use the minimum angle.
   const sky = view.horizon?.[Math.round(look.az) % 360];
   const floor = typeof sky === "number" ? sky + (view.horizonMargin ?? 0.3) : view.minEl;

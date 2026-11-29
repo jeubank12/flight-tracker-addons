@@ -215,7 +215,7 @@ function updateTrack(tr, ac, ts, view) {
     const altMsl = typeof ac.alt_geom === "number" ? ac.alt_geom : onGround ? null : alt;
     if (view && altMsl !== null) {
       const look = lookAngles(view, lat, lon, altMsl);
-      const win = windowFor(view, look);
+      const win = windowFor(view, look, ac, altMsl);
       if (win === "main") tr.vis.main = noteVisible(tr.vis.main, ts, look, altMsl);
       else if (win === "rare") tr.vis.rare = noteVisible(tr.vis.rare, ts, look, altMsl);
     }

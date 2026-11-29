@@ -56,6 +56,7 @@ which zcat and Python's `gzip` module both handle).
 | `view_min_elevation_deg` | 2 | Lowest visible angle above the horizon (trees, roofs). Update once measured. |
 | `view_max_elevation_deg` | 35 | Highest angle visible through the window from the viewing position. |
 | `view_max_nm` | 25 | Ignore anything farther than this. |
+| `view_sight_ft_per_mile` | 1.7 | Eyesight limit: an aircraft below 20,000 ft only counts as visible while its height (from its type) is at least this many feet per mile of distance. 1.7 means a 17 ft tall jet is visible to about 10 mi and a 9 ft Cessna to about 5 mi. Lower it if you can see farther than the board thinks. |
 | `view_height_m` | 2 | Eye height above ground. |
 | `view_heywhatsthat_id` | empty | ID of a heywhatsthat.com panorama made at the home location. The add-on downloads its terrain skyline once (cached in the add-on's private storage) and uses it for every bearing; `view_horizon` then only fills gaps. |
 | `view_horizon` | empty | Optional skyline: two or more `lat,lon,elevM` points separated by `;`, tracing the farthest ground you can see (a ridge, a road). Where it covers a bearing, aircraft must appear above that ground instead of `view_min_elevation_deg`. Kept in the add-on settings only. |
