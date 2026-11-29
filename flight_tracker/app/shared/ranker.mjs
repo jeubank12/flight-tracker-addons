@@ -97,7 +97,10 @@ export function scoreAircraft(ac, view) {
 
   if (dCos < 15 && alt < PLACES.cos.elevFt + 5000 && rate < -300) {
     const rwy = cosRunway(ac.track);
-    take(150 + (15 - dCos) * 4, KIND.LANDING, rwy ? `LANDING RWY ${rwy}` : "LANDING COS", `descending into COS, ${dCos.toFixed(1)} nm out`);
+    // Only worth the board when it can actually be seen; otherwise it stays in
+    // the candidate list below the minimum score.
+    const seen = win || entersIn !== null;
+    take(seen ? 150 + (15 - dCos) * 4 : 100, KIND.LANDING, rwy ? `LANDING RWY ${rwy}` : "LANDING COS", `descending into COS, ${dCos.toFixed(1)} nm out`);
   }
 
   if (!kind) return null;
@@ -110,7 +113,9 @@ export const DEFAULT_TUNING = {
   graceMs: 45_000,     // keep a card this long after it stops qualifying
   minDwellMs: 20_000,  // no challenger can replace a card shown for less than this
   switchMargin: 60,    // a challenger must beat the current card by this many points...
-  switchRatio: 0.15,   // ...or by this fraction of its score, whichever is larger
+  switchRatio: 0.15,
+  confirmPolls: 2,     // a new card must qualify on this many polls in a row...
+  confirmBypass: 900,  // ...unless it scores this high (emergencies, flyovers)   // ...or by this fraction of its score, whichever is larger
 };
 
 /**
@@ -128,7 +133,11 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
     if (c) cands.push(c);
   }
   cands.sort((a, b) => b.score - a.score);
-  const leader = cands[0] && cands[0].score >= t.minScore ? cands[0] : null;
+  // Count consecutive qualifying polls so a one-poll blip can't take the board.
+  const streaks = {};
+  for (const c of cands) if (c.score >= t.minScore) streaks[c.hex] = (prev?.streaks?.[c.hex] ?? 0) + 1;
+  const leader = cands.find((c) => c.score >= t.minScore &&
+    (streaks[c.hex] >= t.confirmPolls || c.score >= t.confirmBypass || c.hex === prev?.chosen?.hex)) ?? null;
 
   let chosen = leader, why = leader ? "highest score" : "nothing interesting: idle card";
   let lastQualified = leader ? ts : null, held = false;
@@ -166,5 +175,5 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
     }
   }
   const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : ts;
-  return { ts, chosen, since, lastQualified, held, why, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
+  return { ts, chosen, since, lastQualified, held, why, streaks, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
 }
