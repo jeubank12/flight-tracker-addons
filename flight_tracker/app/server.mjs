@@ -10,6 +10,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDayBounds, localDayOf, readRecords, utcHourFiles } from "./digest.mjs";
+import { lookAngles, windowFor } from "./shared/geo.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INGRESS_IPS = new Set(["172.30.32.2", "::ffff:172.30.32.2"]);
@@ -75,6 +76,50 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         const day = url.searchParams.get("day") || "";
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return send(res, 400, { error: "day=YYYY-MM-DD required" });
         return await streamDay(res, day);
+      }
+      if (p === "/api/look") {
+        // Diagnostic: how flights inside a lat/lon box looked from the window.
+        // ?day=YYYY-MM-DD&box=minLat,maxLat,minLon,maxLon[&trk=min,max][&maxAlt=ft][&step=0.01]
+        const v = getView();
+        if (!v) return send(res, 503, { error: "home location not loaded" });
+        const day = url.searchParams.get("day") || "";
+        const box = (url.searchParams.get("box") || "").split(",").map(Number);
+        const trk = (url.searchParams.get("trk") || "0,360").split(",").map(Number);
+        const maxAlt = Number(url.searchParams.get("maxAlt")) || 60000;
+        const step = Number(url.searchParams.get("step")) || 0.01;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || box.length !== 4 || box.some((x) => !Number.isFinite(x))) {
+          return send(res, 400, { error: "day=YYYY-MM-DD and box=minLat,maxLat,minLon,maxLon required" });
+        }
+        const [start, end] = localDayBounds(day, opts.timezone);
+        const flights = new Map();
+        for (const f of utcHourFiles(dir, start, end)) {
+          try { await fs.access(f); } catch { continue; }
+          for await (const rec of readRecords(f)) {
+            if (rec.kind !== "point" || rec.ts < start || rec.ts >= end) continue;
+            for (const ac of rec.ac || []) {
+              const alt = typeof ac.alt_geom === "number" ? ac.alt_geom : typeof ac.alt_baro === "number" ? ac.alt_baro : null;
+              if (alt === null || typeof ac.lat !== "number" || typeof ac.track !== "number") continue;
+              if (ac.lat < box[0] || ac.lat > box[1] || ac.lon < box[2] || ac.lon > box[3]) continue;
+              const inTrk = trk[0] <= trk[1] ? ac.track >= trk[0] && ac.track <= trk[1] : ac.track >= trk[0] || ac.track <= trk[1];
+              if (!inTrk || alt > maxAlt) continue;
+              const key = `${(ac.flight || ac.hex).trim()}`;
+              const band = Math.round(ac.lat / step);
+              if (!flights.has(key)) flights.set(key, new Map());
+              const m = flights.get(key);
+              if (m.has(band)) continue;
+              const look = lookAngles(v, ac.lat, ac.lon, alt);
+              const sky = v.horizon?.[Math.round(look.az) % 360];
+              m.set(band, {
+                t: new Date(rec.ts).toISOString().slice(11, 19), lat: +ac.lat.toFixed(3), lon: +ac.lon.toFixed(3),
+                alt: Math.round(alt), az: +look.az.toFixed(1), el: +look.el.toFixed(2), nm: +look.nm.toFixed(1),
+                sky: typeof sky === "number" ? +sky.toFixed(2) : null, win: windowFor(v, look),
+              });
+            }
+          }
+        }
+        return send(res, 200, {
+          flights: [...flights].map(([flight, m]) => ({ flight, samples: [...m.values()].sort((a, b) => b.lat - a.lat) })),
+        });
       }
       if (p === "/api/tail") {
         const since = Number(url.searchParams.get("since")) || 0;
