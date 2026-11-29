@@ -102,33 +102,66 @@ export function scoreAircraft(ac, view) {
   return { hex: ac.hex, score: Math.round(score), kind, status, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
+export const DEFAULT_TUNING = {
+  minScore: 140,       // below this, nothing deserves the board
+  graceMs: 45_000,     // keep a card this long after it stops qualifying
+  minDwellMs: 20_000,  // no challenger can replace a card shown for less than this
+  switchMargin: 60,    // a challenger must beat the current card by this many points...
+  switchRatio: 0.15,   // ...or by this fraction of its score, whichever is larger
+};
+
 /**
- * Pick the card for a snapshot. `prev` is the previous decision (for
- * stickiness): the board shouldn't flip between two similar flights.
+ * Pick the card for a snapshot. `prev` is the previous decision, so the board
+ * doesn't blink: a card stays up for `graceMs` after its aircraft stops
+ * qualifying (edge of the window, a missed poll, a prediction that flickers),
+ * and a different aircraft only takes over when it is clearly better.
  */
-export function decide(snapshot, view, prev = null) {
+export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
+  const t = { ...DEFAULT_TUNING, ...tuning };
+  const ts = snapshot.ts;
   const cands = [];
   for (const ac of snapshot?.ac || []) {
     const c = scoreAircraft(ac, view);
     if (c) cands.push(c);
   }
   cands.sort((a, b) => b.score - a.score);
+  const leader = cands[0] && cands[0].score >= t.minScore ? cands[0] : null;
 
-  const MIN_SCORE = 140;
-  let chosen = cands[0] && cands[0].score >= MIN_SCORE ? cands[0] : null;
-  let why = chosen ? "highest score" : "nothing interesting: idle card";
+  let chosen = leader, why = leader ? "highest score" : "nothing interesting: idle card";
+  let lastQualified = leader ? ts : null, held = false;
 
   if (prev?.chosen) {
-    const still = cands.find((c) => c.hex === prev.chosen.hex);
-    const dwell = snapshot.ts - prev.since;
-    if (still && still.score >= MIN_SCORE && chosen && chosen.hex !== still.hex) {
-      const margin = chosen.score - still.score;
-      if (dwell < 15_000 || margin < Math.max(60, still.score * 0.15)) {
-        why = `kept ${still.ac.flight || still.hex} (new leader only ${margin} points ahead${dwell < 15_000 ? ", shown < 15 s" : ""})`;
-        chosen = still;
+    const cur = cands.find((c) => c.hex === prev.chosen.hex);
+    const qualifies = cur && cur.score >= t.minScore;
+    const lastOk = qualifies ? ts : prev.lastQualified ?? prev.since;
+    const inGrace = ts - lastOk <= t.graceMs;
+    const dwell = ts - prev.since;
+
+    if (qualifies || inGrace) {
+      // The current card is still valid (or within its grace period).
+      // Show its latest data if the aircraft is still reported.
+      const current = qualifies ? cur
+        : { ...(cur || prev.chosen), score: prev.chosen.score, kind: prev.chosen.kind, status: prev.chosen.status,
+            reasons: [`holding ${Math.round((ts - lastOk) / 1000)}s of ${t.graceMs / 1000}s grace`] };
+      held = !qualifies;
+      chosen = current;
+      lastQualified = lastOk;
+      why = qualifies ? "still the best" : `holding: stopped qualifying ${Math.round((ts - lastOk) / 1000)}s ago`;
+
+      if (leader && leader.hex !== current.hex) {
+        // A card only in its grace period yields to any qualifying aircraft.
+        const needed = qualifies ? Math.max(t.switchMargin, current.score * t.switchRatio) : 0;
+        const ahead = leader.score - current.score;
+        if (dwell >= t.minDwellMs && ahead >= needed) {
+          chosen = leader; lastQualified = ts; held = false;
+          why = `switched: ${leader.ac.flight || leader.hex} is ${ahead} points ahead`;
+        } else if (qualifies) {
+          why = `kept (${leader.ac.flight || leader.hex} only ${ahead} ahead` +
+            `${dwell < t.minDwellMs ? `, current shown ${Math.round(dwell / 1000)}s < ${t.minDwellMs / 1000}s` : ""})`;
+        }
       }
     }
   }
-  const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : snapshot.ts;
-  return { ts: snapshot.ts, chosen, since, why, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
+  const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : ts;
+  return { ts, chosen, since, lastQualified, held, why, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
 }

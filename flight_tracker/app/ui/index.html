@@ -97,6 +97,7 @@
 import { decide, KIND } from "./shared/ranker.mjs";
 import { render, W, H } from "./shared/board.mjs";
 import { typeName } from "./shared/names.mjs";
+import { buildSnapshots } from "./shared/snapshots.mjs";
 
 const $ = (id) => document.getElementById(id);
 const KIND_CSS = {
@@ -122,21 +123,6 @@ let cfg = null, view = null, tz = "America/Denver";
 let snaps = [], decisions = [], idx = 0, mode = "live", playing = null, lastTs = 0, follow = true;
 
 // ---------- data ----------
-
-function buildSnapshots(records) {
-  // Point snapshots carry the local area; military records carry wider-area
-  // military traffic. Merge the latest military record into each snapshot.
-  const points = records.filter((r) => r.kind === "point").sort((a, b) => a.ts - b.ts);
-  const mil = records.filter((r) => r.kind === "mil").sort((a, b) => a.ts - b.ts);
-  let m = -1;
-  return points.map((p) => {
-    while (m + 1 < mil.length && mil[m + 1].ts <= p.ts) m++;
-    const extra = m >= 0 && p.ts - mil[m].ts < 120_000 ? mil[m].ac : [];
-    const seen = new Set(p.ac.map((a) => a.hex));
-    return { ts: p.ts, ac: p.ac.concat(extra.filter((a) => !seen.has(a.hex))) };
-  });
-}
-
 function decideFrom(start) {
   for (let i = start; i < snaps.length; i++) decisions[i] = decide(snaps[i], view, i ? decisions[i - 1] : null);
 }

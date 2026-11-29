@@ -11,6 +11,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDayBounds, localDayOf, readRecords, utcHourFiles } from "./digest.mjs";
 import { lookAngles, windowFor } from "./shared/geo.mjs";
+import { decide, DEFAULT_TUNING } from "./shared/ranker.mjs";
+import { buildSnapshots, switchStats } from "./shared/snapshots.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INGRESS_IPS = new Set(["172.30.32.2", "::ffff:172.30.32.2"]);
@@ -120,6 +122,24 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         return send(res, 200, {
           flights: [...flights].map(([flight, m]) => ({ flight, samples: [...m.values()].sort((a, b) => b.lat - a.lat) })),
         });
+      }
+      if (p === "/api/switches") {
+        // Diagnostic: how often the board changes card / blinks over a day.
+        // ?day=YYYY-MM-DD[&graceMs=..&minDwellMs=..] (graceMs=0 approximates the old behaviour)
+        const day = url.searchParams.get("day") || "";
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return send(res, 400, { error: "day=YYYY-MM-DD required" });
+        const tuning = { ...DEFAULT_TUNING };
+        for (const k of Object.keys(DEFAULT_TUNING)) if (url.searchParams.has(k)) tuning[k] = Number(url.searchParams.get(k));
+        const [start, end] = localDayBounds(day, opts.timezone);
+        const records = [];
+        for (const f of utcHourFiles(dir, start, end)) {
+          try { await fs.access(f); } catch { continue; }
+          for await (const rec of readRecords(f)) if (rec.ts >= start && rec.ts < end) records.push(rec);
+        }
+        const v = getView();
+        let prev = null;
+        const decisions = buildSnapshots(records).map((snap) => (prev = decide(snap, v, prev, tuning)));
+        return send(res, 200, { day, tuning, snapshots: decisions.length, ...switchStats(decisions) });
       }
       if (p === "/api/tail") {
         const since = Number(url.searchParams.get("since")) || 0;
