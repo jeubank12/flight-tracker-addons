@@ -209,8 +209,11 @@ function kindOf(d) { return d?.chosen?.kind || KIND.IDLE; }
 
 function drawTimeline() {
   const c = $("timeline"), ctx = c.getContext("2d");
-  const w = (c.width = c.clientWidth * (window.devicePixelRatio || 1) || 900);
-  const h = (c.height = 22 * (window.devicePixelRatio || 1));
+  // Canvas sizes must be whole numbers; phones often have fractional pixel
+  // ratios (e.g. 2.625), and new Array(1081.5) throws "Invalid array length".
+  const dpr = window.devicePixelRatio || 1;
+  const w = (c.width = Math.max(1, Math.floor((c.clientWidth || 900) * dpr)));
+  const h = (c.height = Math.max(1, Math.floor(22 * dpr)));
   ctx.fillStyle = "#16181b";
   ctx.fillRect(0, 0, w, h);
   if (!snaps.length) return;
