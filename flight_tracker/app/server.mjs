@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { localDayBounds, localDayOf, readRecords, utcHourFiles } from "./digest.mjs";
 import { lookAngles, windowFor } from "./shared/geo.mjs";
 import { sightRangeNm } from "./shared/sizes.mjs";
-import { decide, DEFAULT_TUNING } from "./shared/ranker.mjs";
+import { decide, scoreAircraft, DEFAULT_TUNING } from "./shared/ranker.mjs";
 import { buildSnapshots, switchStats } from "./shared/snapshots.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -137,10 +137,29 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           try { await fs.access(f); } catch { continue; }
           for await (const rec of readRecords(f)) if (rec.ts >= start && rec.ts < end) records.push(rec);
         }
-        const v = getView();
+        // &sight=N overrides the eyesight limit (ft per mile; 0 = off).
+        // &trace=CALLSIGN lists how that flight scored on every poll.
+        let v = getView();
+        if (v && url.searchParams.has("sight")) v = { ...v, sightFtPerMile: Number(url.searchParams.get("sight")) || 1e-6 };
+        const want = (url.searchParams.get("trace") || "").trim().toUpperCase();
+        const trace = [];
         let prev = null;
-        const decisions = buildSnapshots(records).map((snap) => (prev = decide(snap, v, prev, tuning)));
-        return send(res, 200, { day, tuning, snapshots: decisions.length, ...switchStats(decisions) });
+        const decisions = buildSnapshots(records).map((snap) => {
+          prev = decide(snap, v, prev, tuning);
+          if (want && trace.length < 300) {
+            const ac = snap.ac.find((a) => (a.flight || a.hex).trim().toUpperCase() === want);
+            if (ac) {
+              const c = scoreAircraft(ac, v);
+              trace.push({
+                t: new Date(snap.ts).toISOString().slice(11, 19), shown: prev.chosen?.hex === ac.hex, held: !!prev.held,
+                t_: ac.t, alt: c?.alt ?? null, nm: c?.look ? +c.look.nm.toFixed(1) : null, el: c?.look ? +c.look.el.toFixed(2) : null,
+                az: c?.look ? Math.round(c.look.az) : null, kind: c?.kind ?? null, score: c?.score ?? null, why: c?.reasons ?? [],
+              });
+            }
+          }
+          return prev;
+        });
+        return send(res, 200, { day, tuning, sight: v?.sightFtPerMile, snapshots: decisions.length, ...switchStats(decisions), trace: want ? trace : undefined });
       }
       if (p === "/api/tail") {
         const since = Number(url.searchParams.get("since")) || 0;
