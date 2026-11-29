@@ -13,13 +13,13 @@
 // earlier data. Oldest files are deleted once the total passes retention_mb.
 
 import { gzipSync } from "node:zlib";
-import { promises as fs, readFileSync } from "node:fs";
+import { promises as fs, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer } from "./server.mjs";
-import { parseHorizon, buildHorizon } from "./shared/geo.mjs";
+import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.5.0";
+const VERSION = "0.5.1";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -50,6 +50,7 @@ const DEFAULTS = {
   view_max_nm: 25,
   view_height_m: 2,
   view_horizon: "",
+  view_heywhatsthat_id: "",
   contact: "",
 };
 
@@ -469,6 +470,41 @@ export function buildView(opts, home, log = () => {}) {
   return view;
 }
 
+// ---------- HeyWhatsThat skyline ----------
+//
+// Fetched once from the Pi and cached in the add-on's private /data, so the
+// panorama ID only lives in the add-on options.
+
+export async function loadHeyWhatsThat(opts, log) {
+  const id = String(opts.view_heywhatsthat_id || "").trim();
+  if (!id) return null;
+  if (!/^[A-Za-z0-9]{4,20}$/.test(id)) { log("skyline: HeyWhatsThat ID looks malformed; ignoring it"); return null; }
+  const cacheFile = path.join(process.env.FT_DATA_DIR || "/data", "heywhatsthat.json");
+  try {
+    const cached = JSON.parse(readFileSync(cacheFile, "utf8"));
+    if (cached.id === id && cached.data?.rings) return cached.data;
+  } catch {}
+  // Several altitudes so the rings can be cross-checked; refraction 0.14 is
+  // the optical value (radio receivers use 0.25).
+  const base = process.env.FT_HWT_URL || "https://www.heywhatsthat.com/api/upintheair.json";
+  const url = `${base}?id=${encodeURIComponent(id)}&refraction=0.14&alts=3048,4572,6096,9144`;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": userAgent(opts) }, signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!Array.isArray(data?.rings) || !data.rings.length) throw new Error("no rings in response");
+      try { writeFileSync(cacheFile, JSON.stringify({ id, fetched: new Date().toISOString(), data })); } catch {}
+      log(`skyline: downloaded HeyWhatsThat panorama (${data.rings.length} rings)`);
+      return data;
+    } catch (e) {
+      log(`skyline: HeyWhatsThat fetch attempt ${attempt} failed (${e.message})`);
+      await new Promise((r) => setTimeout(r, 5000 * attempt));
+    }
+  }
+  return null;
+}
+
 // ---------- main ----------
 
 export async function main() {
@@ -551,7 +587,25 @@ export async function main() {
 
   // Daily digests: today every hour, plus yesterday shortly after midnight.
   let view = null;
-  loadHome(log).then((home) => { view = buildView(opts, home, log); });
+  loadHome(log).then(async (home) => {
+    const v = buildView(opts, home, log);
+    if (v) {
+      const hwt = await loadHeyWhatsThat(opts, log);
+      if (hwt) {
+        const site = Number.isFinite(hwt.elev_amsl) ? hwt.elev_amsl : home.elevM;
+        const r = horizonFromRings(v, hwt.rings, site);
+        if (r) {
+          // Measured terrain wins; a hand-drawn line fills any gaps.
+          v.horizon = r.horizon.map((x, d) => (x !== null ? x : v.horizon?.[d] ?? null));
+          const covered = r.horizon.filter((x) => x !== null);
+          const inMain = r.horizon.filter((x, d) => x !== null && v.main && (v.main[0] <= v.main[1] ? d >= v.main[0] && d <= v.main[1] : d >= v.main[0] || d <= v.main[1]));
+          log(`skyline: HeyWhatsThat covers ${covered.length} bearings (ring altitudes read as above ${r.ref}, ` +
+              `rings agree within ${r.spread.toFixed(2)}°); main view ${Math.min(...inMain).toFixed(2)}° to ${Math.max(...inMain).toFixed(2)}°`);
+        }
+      }
+    }
+    view = v;
+  });
   startServer({
     port: Number(process.env.FT_PORT) || 8099, opts, dir, writer, ring,
     getView: () => view, version: VERSION, log,

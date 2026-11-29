@@ -80,6 +80,54 @@ export function buildHorizon(view, points) {
   return horizon;
 }
 
+/**
+ * Skyline from HeyWhatsThat "up in the air" rings. Each ring is the outline
+ * where an aircraft at one altitude drops behind terrain; the angle up to
+ * any point on it is the skyline angle at that bearing. The API doesn't say
+ * whether ring altitudes are above sea level or above the site, so try both
+ * and keep whichever makes the rings agree (the skyline angle at a bearing
+ * shouldn't depend on which altitude ring it came from).
+ */
+export function horizonFromRings(view, rings, siteElevM) {
+  const usable = (rings || []).filter((r) => Array.isArray(r.points) && r.points.length && Number.isFinite(Number(r.alt)));
+  if (!usable.length) return null;
+  const build = (altToFt) => usable.map((ring) => {
+    const deg = new Array(360).fill(null);
+    for (const pt of ring.points) {
+      const [lat, lon] = Array.isArray(pt) ? pt : [pt.lat, pt.lon];
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const look = lookAngles(view, lat, lon, altToFt(Number(ring.alt)));
+      const d = Math.round(look.az) % 360;
+      deg[d] = deg[d] === null ? look.el : Math.max(deg[d], look.el);
+    }
+    return deg;
+  });
+  const spread = (perRing) => {
+    let sum = 0, n = 0;
+    for (let d = 0; d < 360; d++) {
+      const v = perRing.map((r) => r[d]).filter((x) => x !== null);
+      if (v.length > 1) { sum += Math.max(...v) - Math.min(...v); n++; }
+    }
+    return n ? sum / n : Infinity;
+  };
+  const msl = build((m) => m / 0.3048);
+  const agl = build((m) => (siteElevM + m) / 0.3048);
+  const [perRing, ref] = spread(msl) <= spread(agl) ? [msl, "sea level"] : [agl, "site"];
+  const horizon = new Array(360).fill(null);
+  for (let d = 0; d < 360; d++) {
+    const v = perRing.map((r) => r[d]).filter((x) => x !== null).sort((a, b) => a - b);
+    if (v.length) horizon[d] = v[Math.floor(v.length / 2)];
+  }
+  // Fill single-degree holes from neighbours.
+  for (let d = 0; d < 360; d++) {
+    if (horizon[d] === null) {
+      const a = horizon[(d + 359) % 360], b = horizon[(d + 1) % 360];
+      if (a !== null && b !== null) horizon[d] = (a + b) / 2;
+    }
+  }
+  return { horizon, ref, spread: Math.min(spread(msl), spread(agl)) };
+}
+
 /** Which window, if any, shows this look angle: "main", "rare" or null. */
 export function windowFor(view, look) {
   if (!view || look.el > view.maxEl || look.nm > view.maxNm) return null;

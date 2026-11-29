@@ -1,5 +1,5 @@
 name: Flight Tracker
-version: "0.5.0"
+version: "0.5.1"
 slug: flight_tracker
 description: Records nearby ADS-B traffic, writes daily digests, and previews the LED flight board in the sidebar.
 url: https://github.com/jeubank12/flight-tracker-addons
@@ -39,6 +39,7 @@ options:
   view_max_nm: 25
   view_height_m: 2
   view_horizon: ""
+  view_heywhatsthat_id: ""
   contact: ""
 schema:
   center_lat: float(-90,90)
@@ -61,4 +62,5 @@ schema:
   view_max_nm: int(1,100)
   view_height_m: float(0,100)
   view_horizon: str?
+  view_heywhatsthat_id: str?
   contact: str?
