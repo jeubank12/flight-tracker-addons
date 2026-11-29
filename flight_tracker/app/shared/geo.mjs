@@ -46,9 +46,47 @@ export function lookAngles(view, lat, lon, altFtMsl) {
   return { az: bearingDeg(view.home.lat, view.home.lon, lat, lon), el, nm };
 }
 
+/**
+ * Parse a horizon line: "lat,lon,elevM; lat,lon,elevM; ..." (two or more
+ * points tracing the visible skyline, e.g. a ridge or road you can see to).
+ */
+export function parseHorizon(spec) {
+  if (!spec || typeof spec !== "string") return [];
+  return spec.split(/[;\n]/).map((part) => part.trim()).filter(Boolean).map((part) => {
+    const [lat, lon, elevM] = part.split(",").map((x) => Number(x.trim()));
+    return { lat, lon, elevM };
+  }).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Number.isFinite(p.elevM));
+}
+
+/**
+ * Per-degree horizon: for each whole-degree bearing the line covers, the
+ * angle above the horizon at which the ground along the line appears.
+ * Bearings the line doesn't cover are null (the minimum angle applies).
+ */
+export function buildHorizon(view, points) {
+  const horizon = new Array(360).fill(null);
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i], b = points[i + 1];
+    const steps = Math.max(1, Math.ceil((distanceNm(a.lat, a.lon, b.lat, b.lon) * 1852) / 40));
+    for (let k = 0; k <= steps; k++) {
+      const f = k / steps;
+      const lat = a.lat + (b.lat - a.lat) * f, lon = a.lon + (b.lon - a.lon) * f;
+      const elevM = a.elevM + (b.elevM - a.elevM) * f;
+      const look = lookAngles(view, lat, lon, elevM / 0.3048);
+      const deg = Math.round(look.az) % 360;
+      horizon[deg] = horizon[deg] === null ? look.el : Math.max(horizon[deg], look.el);
+    }
+  }
+  return horizon;
+}
+
 /** Which window, if any, shows this look angle: "main", "rare" or null. */
 export function windowFor(view, look) {
-  if (!view || look.el < view.minEl || look.el > view.maxEl || look.nm > view.maxNm) return null;
+  if (!view || look.el > view.maxEl || look.nm > view.maxNm) return null;
+  // A measured skyline wins where it exists; elsewhere use the minimum angle.
+  const sky = view.horizon?.[Math.round(look.az) % 360];
+  const floor = typeof sky === "number" ? sky + (view.horizonMargin ?? 0.3) : view.minEl;
+  if (look.el < floor) return null;
   if (inWedge(look.az, view.main)) return "main";
   if (inWedge(look.az, view.rare)) return "rare";
   return null;

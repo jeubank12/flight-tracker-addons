@@ -11,6 +11,7 @@ import { createReadStream, promises as fs } from "node:fs";
 import { createGunzip } from "node:zlib";
 import readline from "node:readline";
 import path from "node:path";
+import { windowFor } from "./shared/geo.mjs";
 
 export const PLACES = {
   // Approximate centre of the cadet area / airfield complex; a 3 nm circle
@@ -214,10 +215,9 @@ function updateTrack(tr, ac, ts, view) {
     const altMsl = typeof ac.alt_geom === "number" ? ac.alt_geom : onGround ? null : alt;
     if (view && altMsl !== null) {
       const look = lookAngles(view, lat, lon, altMsl);
-      if (look.el >= view.minEl && look.el <= view.maxEl && look.nm <= view.maxNm) {
-        if (inWedge(look.az, view.main)) tr.vis.main = noteVisible(tr.vis.main, ts, look, altMsl);
-        else if (inWedge(look.az, view.rare)) tr.vis.rare = noteVisible(tr.vis.rare, ts, look, altMsl);
-      }
+      const win = windowFor(view, look);
+      if (win === "main") tr.vis.main = noteVisible(tr.vis.main, ts, look, altMsl);
+      else if (win === "rare") tr.vis.rare = noteVisible(tr.vis.rare, ts, look, altMsl);
     }
 
     // COS arrival / departure: low and close to the field.
@@ -334,6 +334,7 @@ export async function buildDigest({ recordingsDir, day, tz, view = null }) {
     typeCounts,
     view: view && {
       main: view.main, rare: view.rare, minEl: view.minEl, maxEl: view.maxEl, maxNm: view.maxNm,
+      horizonDeg: view.horizon ? view.horizon.filter((x) => x !== null).length : 0,
       inView: inView.length, rareCount: rareView.length, arrivalsInView,
     },
     military, civilMil, usafaLow, arrivals, departures, emergencies, inView, rareView,
@@ -389,7 +390,7 @@ export function renderMarkdown(dg) {
     const v = dg.view;
     const w = (x) => (x ? `${x[0]}–${x[1]}°` : "none");
     L.push(`## Visible from the window (${dg.inView.length}, plus ${dg.rareView.length} rare)`, "",
-      `_Main view ${w(v.main)}, rare ${w(v.rare)}; ${v.minEl}°–${v.maxEl}° above the horizon; within ${v.maxNm} nm. ` +
+      `_Main view ${w(v.main)}, rare ${w(v.rare)}; above ${v.horizonDeg ? `the measured skyline (${v.horizonDeg}° of bearings) or ` : ""}${v.minEl}°, below ${v.maxEl}°; within ${v.maxNm} nm. ` +
       `"Height" is the highest it appeared above the horizon._`, "");
     const arr = Object.entries(v.arrivalsInView);
     if (arr.length) L.push(`COS arrivals in view: ${arr.map(([k, x]) => `${k}: ${x.seen} of ${x.total}`).join(", ")}.`, "");

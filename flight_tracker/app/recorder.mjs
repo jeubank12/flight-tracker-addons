@@ -17,8 +17,9 @@ import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer } from "./server.mjs";
+import { parseHorizon, buildHorizon } from "./shared/geo.mjs";
 
-const VERSION = "0.4.2";
+const VERSION = "0.5.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -48,6 +49,7 @@ const DEFAULTS = {
   view_max_elevation_deg: 35,
   view_max_nm: 25,
   view_height_m: 2,
+  view_horizon: "",
   contact: "",
 };
 
@@ -443,9 +445,9 @@ export async function loadHome(log) {
   return null;
 }
 
-export function buildView(opts, home) {
+export function buildView(opts, home, log = () => {}) {
   if (!home) return null;
-  return {
+  const view = {
     home,
     main: parseWedge(opts.view_main),
     rare: parseWedge(opts.view_rare),
@@ -454,6 +456,17 @@ export function buildView(opts, home) {
     maxNm: opts.view_max_nm,
     heightM: opts.view_height_m,
   };
+  const pts = parseHorizon(opts.view_horizon);
+  if (pts.length >= 2) {
+    view.horizon = buildHorizon(view, pts);
+    const covered = view.horizon.map((v, d) => (v === null ? null : d)).filter((d) => d !== null);
+    const els = view.horizon.filter((v) => v !== null);
+    log(`skyline: ${pts.length} points cover ${covered.length} bearings (${covered[0]}°–${covered[covered.length - 1]}°), ` +
+        `${Math.min(...els).toFixed(2)}° to ${Math.max(...els).toFixed(2)}° above level`);
+  } else if (opts.view_horizon) {
+    log("skyline: view_horizon needs at least two 'lat,lon,elevM' points; ignoring it");
+  }
+  return view;
 }
 
 // ---------- main ----------
@@ -538,7 +551,7 @@ export async function main() {
 
   // Daily digests: today every hour, plus yesterday shortly after midnight.
   let view = null;
-  loadHome(log).then((home) => { view = buildView(opts, home); });
+  loadHome(log).then((home) => { view = buildView(opts, home, log); });
   startServer({
     port: Number(process.env.FT_PORT) || 8099, opts, dir, writer, ring,
     getView: () => view, version: VERSION, log,

@@ -57,6 +57,7 @@ which zcat and Python's `gzip` module both handle).
 | `view_max_elevation_deg` | 35 | Highest angle visible through the window from the viewing position. |
 | `view_max_nm` | 25 | Ignore anything farther than this. |
 | `view_height_m` | 2 | Eye height above ground. |
+| `view_horizon` | empty | Optional skyline: two or more `lat,lon,elevM` points separated by `;`, tracing the farthest ground you can see (a ridge, a road). Where it covers a bearing, aircraft must appear above that ground instead of `view_min_elevation_deg`. Kept in the add-on settings only. |
 | `contact` | empty | Optional email/URL added to the User-Agent, a courtesy to the feed operators. |
 
 ## Home location
