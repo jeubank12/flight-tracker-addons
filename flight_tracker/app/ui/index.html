@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flight Board</title>
+<style>
+  :root { --bg: #0d0e10; --panel: #16181b; --line: #26292e; --text: #e8e4dc; --dim: #8a8780; --accent: #ffa800; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 12px; }
+  header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .status { color: var(--dim); font-size: 12px; margin-left: auto; text-align: right; }
+  .frame { background: #050505; padding: 10px; border-radius: 10px; border: 1px solid #1c1c1c;
+           box-shadow: inset 0 0 24px #000, 0 6px 24px rgba(0,0,0,.5); }
+  #led { width: 100%; display: block; image-rendering: pixelated; aspect-ratio: 2 / 1; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; }
+  .seg button.on { background: var(--accent); color: #111; }
+  button, select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+                   padding: 7px 11px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #444; }
+  button:disabled { opacity: .4; cursor: default; }
+  .time { font-variant-numeric: tabular-nums; font-size: 15px; min-width: 88px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
+  #timeline { width: 100%; height: 22px; display: block; border-radius: 4px; cursor: pointer; background: var(--panel); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--dim); margin: 6px 0 14px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .why { font-size: 15px; }
+  .why .k { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; border-top: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.chosen td { color: var(--accent); }
+  .reasons { color: var(--dim); font-size: 12px; }
+  .note { color: var(--dim); font-size: 12px; }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #111; white-space: nowrap; }
+  @media (max-width: 560px) { .hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Flight Board</h1>
+    <span class="status" id="status">Loading…</span>
+  </header>
+
+  <div class="frame"><canvas id="led" width="768" height="384"></canvas></div>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Mode">
+      <button id="modeLive" class="on">Live</button>
+      <button id="modeReplay">Replay</button>
+    </div>
+    <select id="day" aria-label="Day"></select>
+    <span class="time" id="time">--:--</span>
+    <button id="prevEvt" title="Previous event">⏮</button>
+    <button id="play" title="Play / pause">▶</button>
+    <button id="nextEvt" title="Next event">⏭</button>
+    <select id="speed" aria-label="Playback speed">
+      <option value="1">1×</option><option value="10">10×</option>
+      <option value="60" selected>60×</option><option value="300">300×</option>
+    </select>
+    <select id="evtFilter" aria-label="Jump to">
+      <option value="any">Jump: any event</option>
+      <option value="military">Jump: military</option>
+      <option value="in-view">Jump: in view</option>
+      <option value="contrail">Jump: contrails</option>
+    </select>
+  </div>
+  <input type="range" id="slider" min="0" max="0" value="0" aria-label="Time">
+  <canvas id="timeline" width="900" height="22"></canvas>
+  <div class="legend" id="legend"></div>
+
+  <div class="card">
+    <h2>Why this card</h2>
+    <div class="why" id="why">–</div>
+  </div>
+
+  <div class="card">
+    <h2>Candidates</h2>
+    <table>
+      <thead><tr><th>Flight</th><th class="hide-sm">Type</th><th>Kind</th><th class="num">Score</th></tr></thead>
+      <tbody id="cands"></tbody>
+    </table>
+  </div>
+
+  <p class="note" id="footnote"></p>
+</main>
+
+<script type="module">
+import { decide, KIND } from "./shared/ranker.mjs";
+import { render, W, H } from "./shared/board.mjs";
+import { typeName } from "./shared/names.mjs";
+
+const $ = (id) => document.getElementById(id);
+const KIND_CSS = {
+  [KIND.FLYOVER]: "#ff2d23", [KIND.MILITARY]: "#ff2d23", [KIND.EMERGENCY]: "#ff2d23",
+  [KIND.IN_VIEW]: "#46e15f", [KIND.SOON]: "#ffe13c", [KIND.CONTRAIL]: "#00cde1",
+  [KIND.SECOND]: "#509bff", [KIND.AERO_CLUB]: "#be6eff", [KIND.NOTABLE]: "#ffa800",
+  [KIND.LANDING]: "#3a6db0", [KIND.IDLE]: "#26292e",
+};
+const KIND_LABEL = {
+  [KIND.FLYOVER]: "USAFA flyover", [KIND.MILITARY]: "Military", [KIND.EMERGENCY]: "Emergency",
+  [KIND.IN_VIEW]: "In view", [KIND.SOON]: "Coming into view", [KIND.CONTRAIL]: "Contrail",
+  [KIND.SECOND]: "Second window", [KIND.AERO_CLUB]: "Aero club", [KIND.NOTABLE]: "Heavy",
+  [KIND.LANDING]: "Landing COS", [KIND.IDLE]: "Idle",
+};
+const FILTERS = {
+  any: (k) => k !== KIND.IDLE && k !== KIND.LANDING,
+  military: (k) => k === KIND.MILITARY || k === KIND.FLYOVER || k === KIND.AERO_CLUB,
+  "in-view": (k) => k === KIND.IN_VIEW || k === KIND.SOON,
+  contrail: (k) => k === KIND.CONTRAIL,
+};
+
+let cfg = null, view = null, tz = "America/Denver";
+let snaps = [], decisions = [], idx = 0, mode = "live", playing = null, lastTs = 0, follow = true;
+
+// ---------- data ----------
+
+function buildSnapshots(records) {
+  // Point snapshots carry the local area; military records carry wider-area
+  // military traffic. Merge the latest military record into each snapshot.
+  const points = records.filter((r) => r.kind === "point").sort((a, b) => a.ts - b.ts);
+  const mil = records.filter((r) => r.kind === "mil").sort((a, b) => a.ts - b.ts);
+  let m = -1;
+  return points.map((p) => {
+    while (m + 1 < mil.length && mil[m + 1].ts <= p.ts) m++;
+    const extra = m >= 0 && p.ts - mil[m].ts < 120_000 ? mil[m].ac : [];
+    const seen = new Set(p.ac.map((a) => a.hex));
+    return { ts: p.ts, ac: p.ac.concat(extra.filter((a) => !seen.has(a.hex))) };
+  });
+}
+
+function decideFrom(start) {
+  for (let i = start; i < snaps.length; i++) decisions[i] = decide(snaps[i], view, i ? decisions[i - 1] : null);
+}
+
+async function loadDay(day) {
+  $("status").textContent = `Loading ${day}…`;
+  const res = await fetch(`api/day?day=${day}`);
+  const text = await res.text();
+  const records = text.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  snaps = buildSnapshots(records);
+  decisions = new Array(snaps.length);
+  decideFrom(0);
+  lastTs = records.reduce((m, r) => Math.max(m, r.ts), 0);
+  $("slider").max = Math.max(0, snaps.length - 1);
+  drawTimeline();
+  setStatus();
+}
+
+async function pollTail() {
+  if (mode !== "live") return;
+  try {
+    const res = await fetch(`api/tail?since=${lastTs}`);
+    const { records } = await res.json();
+    if (records.length) {
+      lastTs = records.reduce((m, r) => Math.max(m, r.ts), lastTs);
+      const start = snaps.length;
+      const fresh = buildSnapshots(records).filter((s) => !snaps.length || s.ts > snaps[snaps.length - 1].ts);
+      snaps.push(...fresh);
+      decideFrom(start);
+      $("slider").max = Math.max(0, snaps.length - 1);
+      drawTimeline();
+      if (follow) show(snaps.length - 1);
+    }
+    setStatus();
+  } catch (e) {
+    $("status").textContent = `Live update failed: ${e.message}`;
+  }
+}
+
+function setStatus() {
+  const n = snaps.length;
+  const age = n ? Math.round((Date.now() - snaps[n - 1].ts) / 1000) : null;
+  $("status").textContent = mode === "live"
+    ? (n ? `Live · last data ${age}s ago` : "Live · waiting for data")
+    : `Replay · ${n.toLocaleString()} snapshots`;
+}
+
+// ---------- drawing ----------
+
+function drawLED(px) {
+  const c = $("led"), ctx = c.getContext("2d");
+  const scale = Math.max(3, Math.floor((c.clientWidth || 768) * (window.devicePixelRatio || 1) / W));
+  if (c.width !== W * scale) { c.width = W * scale; c.height = H * scale; }
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, c.width, c.height);
+  const r = scale * 0.42;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3;
+      const on = px[i] | px[i + 1] | px[i + 2];
+      ctx.fillStyle = on ? `rgb(${px[i]},${px[i + 1]},${px[i + 2]})` : "#151515";
+      ctx.beginPath();
+      ctx.arc(x * scale + scale / 2, y * scale + scale / 2, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function kindOf(d) { return d?.chosen?.kind || KIND.IDLE; }
+
+function drawTimeline() {
+  const c = $("timeline"), ctx = c.getContext("2d");
+  const w = (c.width = c.clientWidth * (window.devicePixelRatio || 1) || 900);
+  const h = (c.height = 22 * (window.devicePixelRatio || 1));
+  ctx.fillStyle = "#16181b";
+  ctx.fillRect(0, 0, w, h);
+  if (!snaps.length) return;
+  const t0 = snaps[0].ts, t1 = Math.max(snaps[snaps.length - 1].ts, t0 + 1);
+  // Priority so rare events stay visible when many snapshots share a pixel.
+  const prio = [KIND.IDLE, KIND.LANDING, KIND.SECOND, KIND.CONTRAIL, KIND.NOTABLE, KIND.SOON,
+    KIND.IN_VIEW, KIND.AERO_CLUB, KIND.MILITARY, KIND.EMERGENCY, KIND.FLYOVER];
+  const cols = new Array(w).fill(0);
+  decisions.forEach((d, i) => {
+    const x = Math.min(w - 1, Math.floor(((snaps[i].ts - t0) / (t1 - t0)) * w));
+    cols[x] = Math.max(cols[x], prio.indexOf(kindOf(d)));
+  });
+  cols.forEach((p, x) => {
+    if (!p) return;
+    ctx.fillStyle = KIND_CSS[prio[p]];
+    const tall = p >= prio.indexOf(KIND.AERO_CLUB);
+    ctx.fillRect(x, tall ? 0 : h * 0.3, 1, tall ? h : h * 0.7);
+  });
+  const x = Math.floor(((snaps[idx]?.ts - t0) / (t1 - t0)) * w);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(x - 1, 0, 2, h);
+}
+
+function fmtTime(ts) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(ts));
+}
+
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function show(i) {
+  if (!snaps.length) { drawLED(render(null, view, tz)); return; }
+  idx = Math.max(0, Math.min(snaps.length - 1, i));
+  const d = decisions[idx];
+  drawLED(render(d, view, tz));
+  $("slider").value = idx;
+  $("time").textContent = fmtTime(snaps[idx].ts);
+  drawTimeline();
+
+  const ch = d.chosen;
+  $("why").innerHTML = ch
+    ? `<span class="pill" style="background:${KIND_CSS[ch.kind]}">${esc(KIND_LABEL[ch.kind])}</span>
+       <span class="k">${esc(ch.ac.flight || ch.ac.r || ch.hex)}</span> · score ${ch.score} · ${esc(d.why)}
+       <div class="reasons">${ch.reasons.map(esc).join(" · ")}</div>`
+    : `Idle card · ${d.nearby} aircraft nearby, none scoring above 140.`;
+  $("cands").innerHTML = d.candidates.map((c) => `
+    <tr class="${ch && c.hex === ch.hex ? "chosen" : ""}">
+      <td>${esc(c.ac.flight || c.ac.r || c.hex)}<div class="reasons">${c.reasons.map(esc).join(" · ")}</div></td>
+      <td class="hide-sm">${esc(typeName(c.ac.t))}</td>
+      <td><span class="pill" style="background:${KIND_CSS[c.kind]}">${esc(KIND_LABEL[c.kind])}</span></td>
+      <td class="num">${c.score}</td>
+    </tr>`).join("") || `<tr><td colspan="4" class="note">No aircraft scored.</td></tr>`;
+}
+
+// ---------- controls ----------
+
+function setMode(m) {
+  mode = m;
+  $("modeLive").classList.toggle("on", m === "live");
+  $("modeReplay").classList.toggle("on", m === "replay");
+  if (m === "live") { stop(); follow = true; }
+}
+
+function stop() { if (playing) { clearInterval(playing); playing = null; $("play").textContent = "▶"; } }
+
+function play() {
+  if (playing) return stop();
+  setMode("replay");
+  follow = false;
+  $("play").textContent = "⏸";
+  const tickMs = 100;
+  playing = setInterval(() => {
+    const speed = Number($("speed").value);
+    const target = snaps[idx].ts + speed * tickMs;
+    let j = idx;
+    while (j + 1 < snaps.length && snaps[j + 1].ts <= target) j++;
+    if (j === idx && idx + 1 < snaps.length && speed >= 10) j = idx + 1;
+    if (j >= snaps.length - 1) stop();
+    if (j !== idx) show(j);
+  }, tickMs);
+}
+
+function jump(dir) {
+  const test = FILTERS[$("evtFilter").value];
+  let i = idx + dir;
+  // Skip to the start of the next event (a change into a matching kind).
+  while (i > 0 && i < snaps.length) {
+    const k = kindOf(decisions[i]);
+    const prevK = kindOf(decisions[i - 1]);
+    const prevHex = decisions[i - 1]?.chosen?.hex, hex = decisions[i]?.chosen?.hex;
+    if (test(k) && (k !== prevK || hex !== prevHex)) { setMode("replay"); follow = false; return show(i); }
+    i += dir;
+  }
+}
+
+$("modeLive").onclick = async () => {
+  setMode("live");
+  const today = (await (await fetch("api/days")).json()).days[0];
+  if ($("day").value !== today) { $("day").value = today; await loadDay(today); }
+  show(snaps.length - 1);
+};
+$("modeReplay").onclick = () => { setMode("replay"); follow = false; };
+$("play").onclick = play;
+$("prevEvt").onclick = () => jump(-1);
+$("nextEvt").onclick = () => jump(1);
+$("slider").oninput = (e) => {
+  stop();
+  const i = Number(e.target.value);
+  follow = mode === "live" && i === snaps.length - 1;
+  if (!follow && mode === "live") setMode("replay");
+  show(i);
+};
+$("timeline").onclick = (e) => {
+  if (!snaps.length) return;
+  const rect = e.target.getBoundingClientRect();
+  const t = snaps[0].ts + ((e.clientX - rect.left) / rect.width) * (snaps[snaps.length - 1].ts - snaps[0].ts);
+  let i = snaps.findIndex((s) => s.ts >= t);
+  if (i < 0) i = snaps.length - 1;
+  stop(); setMode("replay"); follow = false; show(i);
+};
+$("day").onchange = async (e) => {
+  stop();
+  const days = [...$("day").options].map((o) => o.value);
+  setMode(e.target.value === days[0] ? mode : "replay");
+  await loadDay(e.target.value);
+  show(mode === "live" ? snaps.length - 1 : 0);
+};
+window.addEventListener("resize", () => show(idx));
+
+// ---------- start ----------
+
+(async () => {
+  cfg = await (await fetch("api/config")).json();
+  view = cfg.view; tz = cfg.tz || tz;
+  $("legend").innerHTML = [
+    [KIND.MILITARY, "Military / emergency"], [KIND.AERO_CLUB, "Aero club"], [KIND.IN_VIEW, "In view"],
+    [KIND.SOON, "Coming into view"], [KIND.NOTABLE, "Heavy"], [KIND.CONTRAIL, "Contrail"],
+    [KIND.SECOND, "Second window"], [KIND.LANDING, "Landing COS"],
+  ].map(([k, label]) => `<span><i style="background:${KIND_CSS[k]}"></i>${label}</span>`).join("");
+  $("footnote").textContent = view
+    ? `Window ${view.main.join("–")}° (second window ${view.rare ? view.rare.join("–") + "°" : "off"}), ${view.minEl}°–${view.maxEl}° above the horizon, within ${view.maxNm} nm. Add-on v${cfg.version}.`
+    : `Home location unavailable, so window rules are off. Add-on v${cfg.version}.`;
+  const { days } = await (await fetch("api/days")).json();
+  $("day").innerHTML = days.map((d, i) => `<option value="${d}">${i === 0 ? "Today" : d}</option>`).join("");
+  await loadDay(days[0]);
+  show(snaps.length - 1);
+  setInterval(pollTail, (cfg.pollSeconds || 10) * 1000);
+  setInterval(setStatus, 5000);
+})().catch((e) => { $("status").textContent = `Failed to load: ${e.message}`; });
+</script>
+</body>
+</html>

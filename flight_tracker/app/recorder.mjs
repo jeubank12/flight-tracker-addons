@@ -16,8 +16,9 @@ import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
+import { startServer } from "./server.mjs";
 
-const VERSION = "0.3.1";
+const VERSION = "0.4.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -463,6 +464,16 @@ export async function main() {
   await fs.mkdir(dir, { recursive: true });
   const statusPath = path.join(path.dirname(dir), "status.json");
   const writer = new Writer(dir);
+  // Recent records for the live preview (last two hours, in memory).
+  const ring = [];
+  const RING_MS = 2 * 3_600_000;
+  const appendRecord = writer.append.bind(writer);
+  writer.append = (rec) => {
+    appendRecord(rec);
+    ring.push(rec);
+    const cutoff = Date.now() - RING_MS;
+    while (ring.length && ring[0].ts < cutoff) ring.shift();
+  };
   const stats = {
     version: VERSION,
     started: new Date().toISOString(),
@@ -528,6 +539,10 @@ export async function main() {
   // Daily digests: today every hour, plus yesterday shortly after midnight.
   let view = null;
   loadHome(log).then((home) => { view = buildView(opts, home); });
+  startServer({
+    port: Number(process.env.FT_PORT) || 8099, opts, dir, writer, ring,
+    getView: () => view, version: VERSION, log,
+  });
   let digesting = false;
   async function digests(includeYesterday) {
     if (digesting) return;

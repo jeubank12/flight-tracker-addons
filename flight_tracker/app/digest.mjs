@@ -131,7 +131,7 @@ export function cosRunway(trackDeg) {
 
 // ---------- reading ----------
 
-async function* readRecords(file) {
+export async function* readRecords(file) {
   let stream;
   try {
     stream = createReadStream(file).pipe(createGunzip());
@@ -149,7 +149,7 @@ async function* readRecords(file) {
   }
 }
 
-function utcHourFiles(dir, startMs, endMs) {
+export function utcHourFiles(dir, startMs, endMs) {
   const files = [];
   for (let t = startMs - (startMs % 3_600_000); t < endMs; t += 3_600_000) {
     const iso = new Date(t).toISOString();

@@ -1,0 +1,134 @@
+// Decides what deserves the board. Pure functions; runs in Node and the browser.
+//
+// Input: one snapshot ({ts, ac: [...]}) plus the observer `view`
+// ({home, main, rare, minEl, maxEl, maxNm, heightM}; may be null).
+// Output: scored candidates with human-readable reasons, and a chosen card.
+
+import { distanceNm, lookAngles, windowFor, travel, PLACES, cosRunway } from "./geo.mjs";
+import { NOTABLE } from "./names.mjs";
+
+export const KIND = {
+  MILITARY: "military", FLYOVER: "flyover", EMERGENCY: "emergency", IN_VIEW: "in-view",
+  SOON: "soon", CONTRAIL: "contrail", SECOND: "second-window", AERO_CLUB: "aero-club",
+  NOTABLE: "notable", LANDING: "landing", IDLE: "idle",
+};
+
+const LOOKAHEAD_S = [15, 30, 45, 60, 75, 90, 105, 120];
+const HIGH_FT = 20000; // above this, an in-view aircraft is a contrail, not a close pass
+
+function altitudeOf(ac) {
+  if (ac.alt_baro === "ground") return null;
+  if (typeof ac.alt_geom === "number") return ac.alt_geom;
+  return typeof ac.alt_baro === "number" ? ac.alt_baro : null;
+}
+
+function predict(ac, alt, seconds) {
+  if (typeof ac.gs !== "number" || typeof ac.track !== "number") return null;
+  const [lat, lon] = travel(ac.lat, ac.lon, ac.track, (ac.gs * seconds) / 3600);
+  const rate = ac.baro_rate ?? ac.geom_rate ?? 0;
+  return { lat, lon, alt: alt + (rate * seconds) / 60 };
+}
+
+/** Score one aircraft. Returns null when it isn't worth the board at all. */
+export function scoreAircraft(ac, view) {
+  if (typeof ac.lat !== "number" || typeof ac.lon !== "number") return null;
+  const alt = altitudeOf(ac);
+  if (alt === null) return null; // on the ground
+
+  const military = (ac.dbFlags & 1) === 1;
+  const civilMil = military && typeof ac.r === "string" && /^N\d/.test(ac.r);
+  const emergency = ["7500", "7600", "7700"].includes(ac.squawk) ? ac.squawk : null;
+  const notable = NOTABLE.has(ac.t);
+  const dUsafa = distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon);
+  const dCos = distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon);
+  const rate = ac.baro_rate ?? ac.geom_rate ?? 0;
+
+  const look = view ? lookAngles(view, ac.lat, ac.lon, alt) : null;
+  const win = look ? windowFor(view, look) : null;
+
+  // Look ahead up to two minutes along the current track.
+  let entersIn = null, entersLook = null, minUsafa = dUsafa;
+  for (const s of LOOKAHEAD_S) {
+    const p = predict(ac, alt, s);
+    if (!p) break;
+    minUsafa = Math.min(minUsafa, distanceNm(p.lat, p.lon, PLACES.usafa.lat, PLACES.usafa.lon));
+    if (view && !win && entersIn === null) {
+      const l = lookAngles(view, p.lat, p.lon, p.alt);
+      if (windowFor(view, l) === "main") { entersIn = s; entersLook = l; }
+    }
+  }
+
+  const reasons = [];
+  let score = 0, kind = null, status = "";
+  const take = (s, k, st, why) => {
+    reasons.push(`${why} (${Math.round(s)})`);
+    if (s > score) { score = s; kind = k; status = st; }
+  };
+
+  if (military && !civilMil) {
+    let s = 1000 - Math.min(dUsafa, 150) * 2;
+    if (minUsafa < 5 && alt < 16000) take(s + 250, KIND.FLYOVER, "USAFA FLYOVER", `military, ${minUsafa.toFixed(1)} nm from USAFA within 2 min`);
+    else take(s, KIND.MILITARY, "MILITARY", `military, ${dUsafa.toFixed(0)} nm from USAFA`);
+    if (win === "main") take(s + 150, KIND.MILITARY, "MILITARY IN VIEW", "military and in the window");
+  }
+  if (emergency) take(950, KIND.EMERGENCY, `SQUAWK ${emergency}`, `emergency squawk ${emergency}`);
+
+  if (win === "main") {
+    if (alt < HIGH_FT) {
+      let s = 600 + Math.max(0, 25 - look.nm) * 3 + Math.min(look.el, 20) * 2;
+      if (notable) s += 60;
+      take(s, KIND.IN_VIEW, "IN VIEW NOW", `in the window, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
+    } else {
+      take(250 + look.el * 3 + (notable ? 80 : 0), KIND.CONTRAIL, "CONTRAIL", `high overhead in the window, ${look.el.toFixed(0)}° up`);
+    }
+  } else if (entersIn !== null) {
+    const high = entersLook && alt >= HIGH_FT;
+    const s = (high ? 230 : 560) - entersIn * 0.5 + (notable ? 60 : 0);
+    take(s, high ? KIND.CONTRAIL : KIND.SOON, `IN VIEW IN ${Math.floor(entersIn / 60)}:${String(entersIn % 60).padStart(2, "0")}`,
+      `enters the window in ${entersIn}s`);
+  } else if (win === "rare") {
+    take(alt < HIGH_FT ? 240 : 170, KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
+  }
+
+  if (civilMil && (win || dUsafa < 5)) take(320, KIND.AERO_CLUB, "AERO CLUB", "military-flagged civil aircraft nearby");
+  if (notable && (win || dCos < 20 || dUsafa < 20)) take(420, KIND.NOTABLE, "HEAVY", `notable type ${ac.t} nearby`);
+
+  if (dCos < 15 && alt < PLACES.cos.elevFt + 5000 && rate < -300) {
+    const rwy = cosRunway(ac.track);
+    take(150 + (15 - dCos) * 4, KIND.LANDING, rwy ? `LANDING RWY ${rwy}` : "LANDING COS", `descending into COS, ${dCos.toFixed(1)} nm out`);
+  }
+
+  if (!kind) return null;
+  return { hex: ac.hex, score: Math.round(score), kind, status, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
+}
+
+/**
+ * Pick the card for a snapshot. `prev` is the previous decision (for
+ * stickiness): the board shouldn't flip between two similar flights.
+ */
+export function decide(snapshot, view, prev = null) {
+  const cands = [];
+  for (const ac of snapshot?.ac || []) {
+    const c = scoreAircraft(ac, view);
+    if (c) cands.push(c);
+  }
+  cands.sort((a, b) => b.score - a.score);
+
+  const MIN_SCORE = 140;
+  let chosen = cands[0] && cands[0].score >= MIN_SCORE ? cands[0] : null;
+  let why = chosen ? "highest score" : "nothing interesting: idle card";
+
+  if (prev?.chosen) {
+    const still = cands.find((c) => c.hex === prev.chosen.hex);
+    const dwell = snapshot.ts - prev.since;
+    if (still && still.score >= MIN_SCORE && chosen && chosen.hex !== still.hex) {
+      const margin = chosen.score - still.score;
+      if (dwell < 15_000 || margin < Math.max(60, still.score * 0.15)) {
+        why = `kept ${still.ac.flight || still.hex} (new leader only ${margin} points ahead${dwell < 15_000 ? ", shown < 15 s" : ""})`;
+        chosen = still;
+      }
+    }
+  }
+  const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : snapshot.ts;
+  return { ts: snapshot.ts, chosen, since, why, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
+}

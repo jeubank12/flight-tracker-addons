@@ -1,5 +1,11 @@
 # Flight Tracker
 
+**Flight Board panel:** the add-on adds a *Flight Board* entry to the Home
+Assistant sidebar. It shows a pixel-exact preview of the 128x64 LED board,
+live or replaying any recorded day (slider, play at up to 300x, jump to the
+next military / in-view / contrail event), with the reasons each card was
+chosen. The same drawing code will produce the frames for the real board.
+
 Phase 1: a recorder. It polls a public ADS-B aggregator (adsb.fi by
 default, falling back to adsb.lol) and saves compact, compressed snapshots so
 the ranking and prediction logic can later be tuned against real traffic.
