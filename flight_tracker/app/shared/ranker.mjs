@@ -4,8 +4,8 @@
 // ({home, main, rare, minEl, maxEl, maxNm, heightM}; may be null).
 // Output: scored candidates with human-readable reasons, and a chosen card.
 
-import { distanceNm, lookAngles, windowFor, travel, PLACES, cosRunway, HIGH_FT } from "./geo.mjs";
-import { sightRangeNm } from "./sizes.mjs";
+import { distanceNm, lookAngles, windowFor, seeRangeNm, travel, PLACES, cosRunway, HIGH_FT } from "./geo.mjs";
+import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
 
 export const KIND = {
@@ -30,7 +30,7 @@ function predict(ac, alt, seconds) {
 }
 
 /** Score one aircraft. Returns null when it isn't worth the board at all. */
-export function scoreAircraft(ac, view) {
+export function scoreAircraft(ac, view, ts = null) {
   if (typeof ac.lat !== "number" || typeof ac.lon !== "number") return null;
   const alt = altitudeOf(ac);
   if (alt === null) return null; // on the ground
@@ -45,8 +45,9 @@ export function scoreAircraft(ac, view) {
 
   const look = view ? lookAngles(view, ac.lat, ac.lon, alt) : null;
   const geoWin = look ? windowFor(view, look) : null;
-  const win = look ? windowFor(view, look, ac, alt) : null;
-  const sightNm = sightRangeNm(ac, view?.sightFtPerMile);
+  const win = look ? windowFor(view, look, ac, alt, ts) : null;
+  const sightNm = seeRangeNm(view, ac, ts);
+  const dark = !!ts && isDark(view?.home, ts);
 
   // Look ahead up to two minutes along the current track.
   let entersIn = null, entersLook = null, minUsafa = dUsafa;
@@ -56,7 +57,7 @@ export function scoreAircraft(ac, view) {
     minUsafa = Math.min(minUsafa, distanceNm(p.lat, p.lon, PLACES.usafa.lat, PLACES.usafa.lon));
     if (view && !win && entersIn === null) {
       const l = lookAngles(view, p.lat, p.lon, p.alt);
-      if (windowFor(view, l, ac, p.alt) === "main") { entersIn = s; entersLook = l; }
+      if (windowFor(view, l, ac, p.alt, ts ? ts + s * 1000 : null) === "main") { entersIn = s; entersLook = l; }
     }
   }
 
@@ -76,7 +77,7 @@ export function scoreAircraft(ac, view) {
   if (emergency) take(950, KIND.EMERGENCY, `SQUAWK ${emergency}`, `emergency squawk ${emergency}`);
 
   if (win === "main") {
-    if (alt < HIGH_FT) {
+    if (alt < HIGH_FT || dark) { // no contrails to see after dark
       let s = 600 + Math.max(0, 25 - look.nm) * 3 + Math.min(look.el, 20) * 2;
       if (notable) s += 60;
       take(s, KIND.IN_VIEW, "IN VIEW NOW", `in the window, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
@@ -104,7 +105,7 @@ export function scoreAircraft(ac, view) {
   }
 
   if (!kind) return null;
-  if (geoWin && !win) reasons.push(`in the window but too small to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
+  if (geoWin && !win) reasons.push(`in the window but too ${dark ? "far for its lights" : "small"} to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
   return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
@@ -129,7 +130,7 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
   const ts = snapshot.ts;
   const cands = [];
   for (const ac of snapshot?.ac || []) {
-    const c = scoreAircraft(ac, view);
+    const c = scoreAircraft(ac, view, ts);
     if (c) cands.push(c);
   }
   cands.sort((a, b) => b.score - a.score);

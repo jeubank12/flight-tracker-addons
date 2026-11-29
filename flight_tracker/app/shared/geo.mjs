@@ -1,5 +1,6 @@
 // Geometry shared by the server and the browser preview. No Node imports.
 import { sightRangeNm } from "./sizes.mjs";
+import { isDark } from "./sun.mjs";
 
 export const HIGH_FT = 20000; // above this, an in-view aircraft is a contrail, not a close pass
 
@@ -132,11 +133,21 @@ export function horizonFromRings(view, rings, siteElevM) {
 }
 
 /** Which window, if any, shows this look angle: "main", "rare" or null. */
-export function windowFor(view, look, ac = null, altFt = null) {
+/** How far (nm) this aircraft can be seen at this moment: by its lights after
+ *  dark, by its size in daylight. */
+export function seeRangeNm(view, ac, ts) {
+  if (ts && isDark(view?.home, ts)) return view.nightSightNm ?? 20;
+  return sightRangeNm(ac, view?.sightFtPerMile);
+}
+
+export function windowFor(view, look, ac = null, altFt = null, ts = null) {
   if (!view || look.el > view.maxEl || look.nm > view.maxNm) return null;
-  // Too small to pick out at this distance (contrails are exempt: high traffic
-  // is seen by its trail, not its airframe).
-  if (ac && !(altFt >= HIGH_FT) && look.nm > sightRangeNm(ac, view.sightFtPerMile)) return null;
+  // Too small (or, at night, too dim) to pick out at this distance. Contrails
+  // are exempt by day: high traffic is seen by its trail, not its airframe.
+  if (ac) {
+    const dark = ts && isDark(view.home, ts);
+    if ((dark || !(altFt >= HIGH_FT)) && look.nm > seeRangeNm(view, ac, ts)) return null;
+  }
   // A measured skyline wins where it exists; elsewhere use the minimum angle.
   const sky = view.horizon?.[Math.round(look.az) % 360];
   const floor = typeof sky === "number" ? sky + (view.horizonMargin ?? 0.3) : view.minEl;

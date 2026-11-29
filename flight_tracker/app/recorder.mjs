@@ -19,7 +19,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.6.2";
+const VERSION = "0.6.3";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -457,6 +457,7 @@ export function buildView(opts, home, log = () => {}) {
     maxNm: opts.view_max_nm,
     heightM: opts.view_height_m,
     sightFtPerMile: opts.view_sight_ft_per_mile ?? 1.7,
+    nightSightNm: opts.view_night_sight_nm ?? 20,
   };
   const pts = parseHorizon(opts.view_horizon);
   if (pts.length >= 2) {

@@ -10,8 +10,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDayBounds, localDayOf, readRecords, utcHourFiles } from "./digest.mjs";
-import { lookAngles, windowFor } from "./shared/geo.mjs";
-import { sightRangeNm } from "./shared/sizes.mjs";
+import { lookAngles, windowFor, seeRangeNm } from "./shared/geo.mjs";
 import { decide, scoreAircraft, DEFAULT_TUNING } from "./shared/ranker.mjs";
 import { buildSnapshots, switchStats } from "./shared/snapshots.mjs";
 
@@ -71,7 +70,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         const v = getView();
         return send(res, 200, {
           version, tz: opts.timezone, pollSeconds: opts.poll_seconds,
-          view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, horizon: v.horizon || null },
+          view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, horizon: v.horizon || null },
         });
       }
       if (p === "/api/days") return send(res, 200, { days: await listDays() });
@@ -115,7 +114,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
               m.set(band, {
                 t: new Date(rec.ts).toISOString().slice(11, 19), lat: +ac.lat.toFixed(3), lon: +ac.lon.toFixed(3),
                 alt: Math.round(alt), az: +look.az.toFixed(1), el: +look.el.toFixed(2), nm: +look.nm.toFixed(1),
-                sky: typeof sky === "number" ? +sky.toFixed(2) : null, win: windowFor(v, look, ac, alt), seeNm: +sightRangeNm(ac, v.sightFtPerMile).toFixed(1),
+                sky: typeof sky === "number" ? +sky.toFixed(2) : null, win: windowFor(v, look, ac, alt, rec.ts), seeNm: +seeRangeNm(v, ac, rec.ts).toFixed(1),
               });
             }
           }
@@ -149,7 +148,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           if (want && trace.length < 300) {
             const ac = snap.ac.find((a) => (a.flight || a.hex).trim().toUpperCase() === want);
             if (ac) {
-              const c = scoreAircraft(ac, v);
+              const c = scoreAircraft(ac, v, snap.ts);
               trace.push({
                 t: new Date(snap.ts).toISOString().slice(11, 19), shown: prev.chosen?.hex === ac.hex, held: !!prev.held,
                 t_: ac.t, alt: c?.alt ?? null, nm: c?.look ? +c.look.nm.toFixed(1) : null, el: c?.look ? +c.look.el.toFixed(2) : null,
