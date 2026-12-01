@@ -77,9 +77,18 @@ function fmtAlt(ft) {
   return ft >= 18000 ? `FL${Math.round(ft / 100)}` : `${Math.round(ft / 100) * 100}FT`;
 }
 
-/** Compass rose with the window wedge shaded and an arrow toward the aircraft.
+/** Where a point of the sky lands on the dome: center is straight overhead,
+ *  the ring is the horizon. A square-root scale spreads out the low sky, where
+ *  nearly everything worth seeing is. */
+function domeRadius(el, r) {
+  const e = Math.max(0, Math.min(90, el ?? 0));
+  return r * (1 - Math.sqrt(e / 90));
+}
+
+/** The sky as a dome seen from below, with the window wedge shaded, a marker
+ *  where to look, and a tail behind it showing which way the aircraft flies.
  *  view.upDeg rotates it so that bearing points up (default north). */
-function drawCompass(cv, cx, cy, r, view, az, color, track = null) {
+function drawCompass(cv, cx, cy, r, view, az, color, track = null, el = null) {
   const up = Number(view?.upDeg) || 0;
   // Window wedge(s) as faint spokes.
   const wedgeRays = (w, c) => {
@@ -93,34 +102,38 @@ function drawCompass(cv, cx, cy, r, view, az, color, track = null) {
   };
   wedgeRays(view?.rare, [18, 22, 34]);
   wedgeRays(view?.main, [26, 34, 26]);
-  // Ring
+  // Horizon ring and the overhead point.
   for (let t = 0; t < 360; t += 6) {
     const rr = (t * Math.PI) / 180;
     cv.set(cx + Math.sin(rr) * r, cy - Math.cos(rr) * r, COLORS.faint);
   }
-  // North tick, wherever north falls on the rotated rose.
+  cv.set(cx, cy, COLORS.faint);
+  // North tick, wherever north falls on the rotated dome.
   const nr = (-up * Math.PI) / 180;
   cv.set(cx + Math.sin(nr) * (r + 2), cy - Math.cos(nr) * (r + 2), COLORS.dim);
   cv.set(cx + Math.sin(nr) * (r + 1), cy - Math.cos(nr) * (r + 1), COLORS.dim);
   if (typeof az !== "number") return;
   const rr = ((az - up) * Math.PI) / 180;
-  const tx = cx + Math.sin(rr) * (r - 1), ty = cy - Math.cos(rr) * (r - 1);
-  cv.line(cx, cy, tx, ty, color);
+  const d = Math.min(r - 1, domeRadius(el, r));
+  const tx = cx + Math.sin(rr) * d, ty = cy - Math.cos(rr) * d;
+  // Faint pointer from overhead toward the marker, so direction reads at a glance.
+  cv.line(cx, cy, tx, ty, COLORS.faint);
   // Heading: a short white tail behind the marker, so the plane "flies" away from it.
   if (typeof track === "number") {
     const hr = ((track - up) * Math.PI) / 180;
-    cv.line(tx, ty, tx - Math.sin(hr) * 5, ty + Math.cos(hr) * 5, COLORS.white);
+    cv.line(tx, ty, tx - Math.sin(hr) * 4, ty + Math.cos(hr) * 4, COLORS.white);
   }
   cv.rect(Math.round(tx) - 1, Math.round(ty) - 1, 3, 3, color);
 }
 
-/** Elevation gauge: a vertical bar, 0° at the bottom to view.maxEl at the top. */
-function drawElevation(cv, x, y, h, el, maxEl, color) {
-  for (let j = 0; j < h; j += 2) cv.set(x, y + j, COLORS.faint);
-  if (typeof el !== "number") return;
-  const f = Math.max(0, Math.min(1, el / (maxEl || 35)));
-  const top = y + h - 1 - Math.round(f * (h - 1));
-  cv.rect(x - 1, top, 3, 2, color);
+/** How high to look, in fists held at arm's length (about 10 degrees each). */
+export function heightWords(el) {
+  if (typeof el !== "number") return "";
+  if (el < 2) return "ON HORIZON";
+  if (el < 7) return "HALF FIST UP";
+  if (el >= 60) return "OVERHEAD";
+  const f = Math.round(el / 10);
+  return `${f} FIST${f === 1 ? "" : "S"} UP`;
 }
 
 export function renderIdle(cv, decision, tz) {
@@ -163,13 +176,12 @@ export function renderFlight(cv, c, view, ts, tz) {
 
   // Middle: where to look (compass + elevation gauge), then distance and altitude.
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
-  drawCompass(cv, 10, 45, 9, view, look?.az, color, ac.track ?? ac.true_heading);
-  drawElevation(cv, 23, 36, 19, look?.el, view?.maxEl, color);
-  const tx = 28;
+  drawCompass(cv, 11, 45, 10, view, look?.az, color, ac.track ?? ac.true_heading, look?.el);
+  const tx = 26;
   const rate = ac.baro_rate ?? ac.geom_rate;
   const trend = typeof rate === "number" ? (rate > 300 ? "↑" : rate < -300 ? "↓" : "") : "";
   if (look) {
-    cv.text(tx, 34, fit(`${compassWord(look.az)} ${Math.round(look.az)}° ${look.el.toFixed(1)}°UP`, W - tx), COLORS.white);
+    cv.text(tx, 34, fit(`${compassWord(look.az)} ${heightWords(look.el)}`, W - tx), COLORS.white);
     cv.text(tx, 42, fit(`${look.nm.toFixed(1)}NM ${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
   } else {
     cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, W - tx), COLORS.white);
