@@ -28,8 +28,9 @@ export const FLYOVER = {
   minGs: 40,          // knots; ignores hovering
   campusElevFt: 7250,
 };
-// The Academy's own trainers and gliders work the field all day.
-const ROUTINE_USAFA = new Set(["T53", "TG16", "TG15", "TG10", "DG50", "DG1T", "ASK2"]);
+// The Academy's own trainers (T-53s report as Cirrus SR20s) and gliders work
+// the field all day.
+const ROUTINE_USAFA = new Set(["T53", "SR20", "SR22", "TG16", "TG15", "TG10", "DG50", "DG1T", "ASK2"]);
 
 function flyoverCheck(ac, alt, dUsafa) {
   const F = FLYOVER;
@@ -122,7 +123,7 @@ export function scoreAircraft(ac, view, ts = null) {
     take(s, high ? KIND.CONTRAIL : KIND.SOON, `IN VIEW IN ${Math.floor(entersIn / 60)}:${String(entersIn % 60).padStart(2, "0")}`,
       `enters the window in ${entersIn}s`);
   } else if (win === "rare") {
-    take(alt < HIGH_FT ? 240 : 170, KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
+    take(alt < HIGH_FT ? 240 : 120, KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
   }
 
   if (civilMil && (win || dUsafa < 5)) take(320, KIND.AERO_CLUB, "AERO CLUB", "military-flagged civil aircraft nearby");
