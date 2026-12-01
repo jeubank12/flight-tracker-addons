@@ -158,7 +158,19 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           }
           return prev;
         });
-        return send(res, 200, { day, tuning, sight: v?.sightFtPerMile, snapshots: decisions.length, ...switchStats(decisions), trace: want ? trace : undefined });
+        // &cards=1 lists every card shown: who, type, kind, start, seconds.
+        let cards;
+        if (url.searchParams.get("cards")) {
+          cards = [];
+          for (const d of decisions) {
+            const k = d.chosen?.hex || "idle", last = cards[cards.length - 1];
+            if (last && last.k === k) { last.secs = Math.round((d.ts - last.ts) / 1000); continue; }
+            cards.push({ k, ts: d.ts, t: new Date(d.ts).toISOString().slice(11, 19), name: (d.chosen?.ac?.flight || k).trim(),
+              type: d.chosen?.ac?.t ?? null, cat: d.chosen?.ac?.category ?? null, kind: d.chosen?.kind ?? null, secs: 0 });
+          }
+          cards = cards.filter((c) => c.k !== "idle").map(({ k, ts, ...c }) => c);
+        }
+        return send(res, 200, { day, tuning, sight: v?.sightFtPerMile, snapshots: decisions.length, ...switchStats(decisions), trace: want ? trace : undefined, cards });
       }
       if (p === "/api/tail") {
         const since = Number(url.searchParams.get("since")) || 0;
