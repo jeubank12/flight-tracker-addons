@@ -79,7 +79,7 @@ function fmtAlt(ft) {
 
 /** Compass rose with the window wedge shaded and an arrow toward the aircraft.
  *  view.upDeg rotates it so that bearing points up (default north). */
-function drawCompass(cv, cx, cy, r, view, az, color) {
+function drawCompass(cv, cx, cy, r, view, az, color, track = null) {
   const up = Number(view?.upDeg) || 0;
   // Window wedge(s) as faint spokes.
   const wedgeRays = (w, c) => {
@@ -106,6 +106,11 @@ function drawCompass(cv, cx, cy, r, view, az, color) {
   const rr = ((az - up) * Math.PI) / 180;
   const tx = cx + Math.sin(rr) * (r - 1), ty = cy - Math.cos(rr) * (r - 1);
   cv.line(cx, cy, tx, ty, color);
+  // Heading: a short white tail behind the marker, so the plane "flies" away from it.
+  if (typeof track === "number") {
+    const hr = ((track - up) * Math.PI) / 180;
+    cv.line(tx, ty, tx - Math.sin(hr) * 5, ty + Math.cos(hr) * 5, COLORS.white);
+  }
   cv.rect(Math.round(tx) - 1, Math.round(ty) - 1, 3, 3, color);
 }
 
@@ -158,7 +163,7 @@ export function renderFlight(cv, c, view, ts, tz) {
 
   // Middle: where to look (compass + elevation gauge), then distance and altitude.
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
-  drawCompass(cv, 10, 45, 9, view, look?.az, color);
+  drawCompass(cv, 10, 45, 9, view, look?.az, color, ac.track ?? ac.true_heading);
   drawElevation(cv, 23, 36, 19, look?.el, view?.maxEl, color);
   const tx = 28;
   const rate = ac.baro_rate ?? ac.geom_rate;

@@ -105,6 +105,12 @@ export function scoreAircraft(ac, view, ts = null) {
   }
 
   if (!kind) return null;
+  // Nothing earns the board unless it can be seen now or within the look-ahead.
+  // It stays in the candidate list, below the minimum score.
+  if (view && !win && entersIn === null) {
+    reasons.push("out of sight and not coming into view");
+    score = Math.min(score, 100);
+  }
   if (geoWin && !win) reasons.push(`in the window but too ${dark ? "far for its lights" : "small"} to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
   return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
