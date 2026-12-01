@@ -32,6 +32,11 @@ export const FLYOVER = {
 // the field all day.
 const ROUTINE_USAFA = new Set(["T53", "SR20", "SR22", "TG16", "TG15", "TG10", "DG50", "DG1T", "ASK2"]);
 
+// Gliders circle and rarely hold a line, so a straight-line look-ahead says
+// nothing about whether they'll come into view: they only count once seen.
+const GLIDER_TYPES = new Set(["GLID", "GLIM", "TG16", "TG15", "TG10", "DG50", "DG1T", "ASK2"]);
+export const isGlider = (ac) => ac.category === "B1" || GLIDER_TYPES.has(ac.t);
+
 function flyoverCheck(ac, alt, dUsafa) {
   const F = FLYOVER;
   if (dUsafa > F.detectNm || alt > F.campusElevFt + F.maxAglFt) return null;
@@ -83,7 +88,7 @@ export function scoreAircraft(ac, view, ts = null) {
 
   // Look ahead up to two minutes along the current track.
   let entersIn = null, entersLook = null;
-  for (const s of LOOKAHEAD_S) {
+  for (const s of isGlider(ac) ? [] : LOOKAHEAD_S) {
     const p = predict(ac, alt, s);
     if (!p) break;
     if (view && win !== "main" && entersIn === null) {
