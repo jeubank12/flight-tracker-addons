@@ -151,7 +151,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
               const c = scoreAircraft(ac, v, snap.ts);
               trace.push({
                 t: new Date(snap.ts).toISOString().slice(11, 19), shown: prev.chosen?.hex === ac.hex, held: !!prev.held,
-                t_: ac.t, alt: c?.alt ?? null, nm: c?.look ? +c.look.nm.toFixed(1) : null, el: c?.look ? +c.look.el.toFixed(2) : null,
+                t_: ac.t, src: ac.type ?? null, seenPos: ac.seen_pos ?? null, alt: c?.alt ?? null, nm: c?.look ? +c.look.nm.toFixed(1) : null, el: c?.look ? +c.look.el.toFixed(2) : null,
                 az: c?.look ? Math.round(c.look.az) : null, kind: c?.kind ?? null, score: c?.score ?? null, why: c?.reasons ?? [],
               });
             }
