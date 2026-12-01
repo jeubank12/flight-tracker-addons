@@ -134,7 +134,7 @@ function drawCompass(cv, cx, cy, r, view, az, color, track = null, el = null) {
  * recent path as a fading white trail and a dot where it is now. An aircraft
  * not yet in view gets an arrow at the edge where it will come in.
  */
-function drawWindowView(cv, x0, y0, S, view, wedge, c, trail, color) {
+function drawWindowView(cv, x0, y0, S, view, wedge, c, trail, color, held = false) {
   const [a, b] = wedge;
   const span = ((b - a + 360) % 360) || 360;
   const top = Number(view?.windowTopDeg) || 25;
@@ -179,17 +179,34 @@ function drawWindowView(cv, x0, y0, S, view, wedge, c, trail, color) {
     seg(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COLORS.white.map((v) => Math.round(v * f)));
   }
 
+  // A held card (its aircraft stopped qualifying) shows where the aircraft
+  // was last seen, as "leaving", rather than its last qualifying position.
+  if (held) {
+    const last = trail?.length ? trail[trail.length - 1] : null;
+    c = { ...c, win: null, entersLook: null, look: last ? lookAngles(view, last.lat, last.lon, last.alt) : c.look };
+  }
   const now = c.win ? c.look : null;
   if (now) {
     const x = Math.round(colOf(now.az)), y = Math.round(rowOf(now.el));
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) put(x + i, y + j, color);
-  } else if (c.entersLook) {
-    // Arrow on the edge where it will come in, pointing inward.
-    const ex = colOf(c.entersLook.az), ey = rowOf(c.entersLook.el);
+  } else if (c.entersLook || c.look) {
+    // Arrow on the edge: where it will come in (pointing inward), or where it
+    // went after leaving the view (dimmer, pointing outward).
+    const leaving = !c.entersLook;
+    const p = c.entersLook || c.look;
+    const ex = colOf(p.az), ey = rowOf(p.el);
+    if (leaving && inside(Math.round(ex), Math.round(ey))) {
+      // Still within the picture but no longer visible (behind the skyline,
+      // too far): a dim dot.
+      put(ex, ey, color.map((v) => Math.round(v * 0.5)));
+      return;
+    }
+    if (leaving) color = color.map((v) => Math.round(v * 0.6));
     const x = Math.round(Math.max(x0, Math.min(x0 + S - 1, ex)));
     const y = Math.round(Math.max(y0, Math.min(y0 + S - 1, ey)));
     const dx = ex < x0 ? 1 : ex > x0 + S - 1 ? -1 : 0, dy = ey < y0 ? 1 : ey > y0 + S - 1 ? -1 : 0;
-    const [ux, uy] = dx || dy ? [dx, dy] : [x - (x0 + S / 2) > 0 ? -1 : 1, 0];
+    let [ux, uy] = dx || dy ? [dx, dy] : [x - (x0 + S / 2) > 0 ? -1 : 1, 0];
+    if (leaving) { ux = -ux; uy = -uy; }
     put(x, y, color); put(x + ux, y + uy, color);
     put(x - uy, y + ux, color); put(x + uy, y - ux, color);
     put(x - uy * 2 - ux, y + ux * 2 - uy, color); put(x + uy * 2 - ux, y - ux * 2 - uy, color);
@@ -217,7 +234,7 @@ export function renderIdle(cv, decision, tz) {
   cv.text(Math.round((W - textWidth(quiet)) / 2), 52, quiet, COLORS.faint);
 }
 
-export function renderFlight(cv, c, view, ts, tz, trail = null) {
+export function renderFlight(cv, c, view, ts, tz, trail = null, held = false) {
   const ac = c.ac;
   const color = KIND_COLOR[c.kind] || COLORS.white;
   const callsign = (ac.flight || ac.r || ac.hex || "").toUpperCase();
@@ -246,9 +263,11 @@ export function renderFlight(cv, c, view, ts, tz, trail = null) {
 
   // Middle: where to look (compass + elevation gauge), then distance and altitude.
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
-  const wedge = c.win === "rare" ? view?.rare : view?.main;
-  const windowCard = view && wedge && (c.win || c.entersLook);
-  if (windowCard) drawWindowView(cv, 1, 35, 21, view, wedge, c, trail, color);
+  // Every card gets the window picture except USAFA flyovers, which happen
+  // outside the windows. Cards held after their aircraft leaves keep it too.
+  const wedge = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && view?.rare ? view.rare : view?.main;
+  const windowCard = !!(view && wedge && c.kind !== KIND.FLYOVER);
+  if (windowCard) drawWindowView(cv, 1, 35, 21, view, wedge, c, trail, color, held);
   else drawCompass(cv, 11, 45, 10, view, look?.az, color, ac.track ?? ac.true_heading, look?.el);
   const tx = 25;
   const rate = ac.baro_rate ?? ac.geom_rate;
@@ -275,7 +294,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null) {
 /** trail: recent positions of the chosen aircraft (see trailFor). */
 export function render(decision, view, tz = "America/Denver", trail = null) {
   const cv = new Canvas();
-  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail);
+  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held);
   else renderIdle(cv, decision, tz);
   return cv.px;
 }
