@@ -86,7 +86,7 @@ export function scoreAircraft(ac, view, ts = null) {
   for (const s of LOOKAHEAD_S) {
     const p = predict(ac, alt, s);
     if (!p) break;
-    if (view && !win && entersIn === null) {
+    if (view && win !== "main" && entersIn === null) {
       const l = lookAngles(view, p.lat, p.lon, p.alt);
       if (windowFor(view, l, ac, p.alt, ts ? ts + s * 1000 : null) === "main") { entersIn = s; entersLook = l; }
     }
