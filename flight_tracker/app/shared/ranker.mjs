@@ -16,6 +16,37 @@ export const KIND = {
 
 const LOOKAHEAD_S = [15, 30, 45, 60, 75, 90, 105, 120];
 
+// A USAFA flyover: a military aircraft already close to campus, low, on a line
+// that passes over it soon (or just did). Far-off tracks that happen to point
+// at campus don't count.
+export const FLYOVER = {
+  detectNm: 8,        // only consider aircraft within this distance of campus
+  passNm: 1.5,        // inbound: closest approach along the current track
+  lookS: 180,         // ...within this many seconds
+  justPassedNm: 2.5,  // outbound: still this close and moving away
+  maxAglFt: 5000,     // above campus elevation
+  minGs: 40,          // knots; ignores hovering
+  campusElevFt: 7250,
+};
+// The Academy's own trainers and gliders work the field all day.
+const ROUTINE_USAFA = new Set(["T53", "TG16", "TG15", "TG10", "DG50", "DG1T", "ASK2"]);
+
+function flyoverCheck(ac, alt, dUsafa) {
+  const F = FLYOVER;
+  if (dUsafa > F.detectNm || alt > F.campusElevFt + F.maxAglFt) return null;
+  if (!(ac.gs >= F.minGs) || typeof ac.track !== "number") return null;
+  if (ROUTINE_USAFA.has(ac.t) || ac.category === "B1") return null;
+  let cpa = dUsafa, cpaS = 0;
+  for (let s = 10; s <= F.lookS; s += 10) {
+    const p = predict(ac, alt, s);
+    const d = distanceNm(p.lat, p.lon, PLACES.usafa.lat, PLACES.usafa.lon);
+    if (d < cpa) { cpa = d; cpaS = s; }
+  }
+  if (cpaS > 0 && cpa <= F.passNm) return { inbound: true, cpa, inS: cpaS };
+  if (cpaS === 0 && dUsafa <= F.justPassedNm) return { inbound: false, cpa: dUsafa, inS: 0 };
+  return null;
+}
+
 function altitudeOf(ac) {
   if (ac.alt_baro === "ground") return null;
   if (typeof ac.alt_geom === "number") return ac.alt_geom;
@@ -50,11 +81,10 @@ export function scoreAircraft(ac, view, ts = null) {
   const dark = !!ts && isDark(view?.home, ts);
 
   // Look ahead up to two minutes along the current track.
-  let entersIn = null, entersLook = null, minUsafa = dUsafa;
+  let entersIn = null, entersLook = null;
   for (const s of LOOKAHEAD_S) {
     const p = predict(ac, alt, s);
     if (!p) break;
-    minUsafa = Math.min(minUsafa, distanceNm(p.lat, p.lon, PLACES.usafa.lat, PLACES.usafa.lon));
     if (view && !win && entersIn === null) {
       const l = lookAngles(view, p.lat, p.lon, p.alt);
       if (windowFor(view, l, ac, p.alt, ts ? ts + s * 1000 : null) === "main") { entersIn = s; entersLook = l; }
@@ -70,7 +100,9 @@ export function scoreAircraft(ac, view, ts = null) {
 
   if (military && !civilMil) {
     let s = 1000 - Math.min(dUsafa, 150) * 2;
-    if (minUsafa < 5 && alt < 16000) take(s + 250, KIND.FLYOVER, "USAFA FLYOVER", `military, ${minUsafa.toFixed(1)} nm from USAFA within 2 min`);
+    const fly = flyoverCheck(ac, alt, dUsafa);
+    if (fly?.inbound) take(s + 250, KIND.FLYOVER, "USAFA FLYOVER", `military, heading over USAFA: passes ${fly.cpa.toFixed(1)} nm in ${fly.inS}s`);
+    else if (fly) take(s + 250, KIND.FLYOVER, "USAFA FLYOVER", `military, just passed over USAFA (${dUsafa.toFixed(1)} nm, moving away)`);
     else take(s, KIND.MILITARY, "MILITARY", `military, ${dUsafa.toFixed(0)} nm from USAFA`);
     if (win === "main") take(s + 150, KIND.MILITARY, "MILITARY IN VIEW", "military and in the window");
   }
@@ -107,7 +139,8 @@ export function scoreAircraft(ac, view, ts = null) {
   if (!kind) return null;
   // Nothing earns the board unless it can be seen now or within the look-ahead.
   // It stays in the candidate list, below the minimum score.
-  if (view && !win && entersIn === null) {
+  // USAFA flyovers are the exception: worth a heads-up even out of the window.
+  if (view && !win && entersIn === null && kind !== KIND.FLYOVER) {
     reasons.push("out of sight and not coming into view");
     score = Math.min(score, 100);
   }
@@ -122,7 +155,7 @@ export const DEFAULT_TUNING = {
   switchMargin: 60,    // a challenger must beat the current card by this many points...
   switchRatio: 0.15,
   confirmPolls: 2,     // a new card must qualify on this many polls in a row...
-  confirmBypass: 900,  // ...unless it scores this high (emergencies, flyovers)   // ...or by this fraction of its score, whichever is larger
+  confirmKinds: ["flyover", "emergency"], // ...except these, which show at once   // ...or by this fraction of its score, whichever is larger
 };
 
 /**
@@ -144,7 +177,7 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
   const streaks = {};
   for (const c of cands) if (c.score >= t.minScore) streaks[c.hex] = (prev?.streaks?.[c.hex] ?? 0) + 1;
   const leader = cands.find((c) => c.score >= t.minScore &&
-    (streaks[c.hex] >= t.confirmPolls || c.score >= t.confirmBypass || c.hex === prev?.chosen?.hex)) ?? null;
+    (streaks[c.hex] >= t.confirmPolls || t.confirmKinds.includes(c.kind) || c.hex === prev?.chosen?.hex)) ?? null;
 
   let chosen = leader, why = leader ? "highest score" : "nothing interesting: idle card";
   let lastQualified = leader ? ts : null, held = false;
