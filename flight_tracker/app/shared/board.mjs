@@ -2,7 +2,7 @@
 // LED panel) and in the browser (preview), so both always match.
 
 import { glyph, GLYPH_W, GLYPH_H, ADVANCE } from "./font5x7.mjs";
-import { compassWord } from "./geo.mjs";
+import { compassWord, lookAngles } from "./geo.mjs";
 import { typeName, operatorName } from "./names.mjs";
 import { KIND } from "./ranker.mjs";
 
@@ -126,6 +126,76 @@ function drawCompass(cv, cx, cy, r, view, az, color, track = null, el = null) {
   cv.rect(Math.round(tx) - 1, Math.round(ty) - 1, 3, 3, color);
 }
 
+/**
+ * The window as a small square picture: left to right is the window's span of
+ * bearings, bottom to top is height above the horizon on a curve that gives
+ * the low sky more room (0 deg at the skyline row, view.windowTopDeg at the
+ * top). The real skyline is drawn with ground below it, then the aircraft's
+ * recent path as a fading white trail and a dot where it is now. An aircraft
+ * not yet in view gets an arrow at the edge where it will come in.
+ */
+function drawWindowView(cv, x0, y0, S, view, wedge, c, trail, color) {
+  const [a, b] = wedge;
+  const span = ((b - a + 360) % 360) || 360;
+  const top = Number(view?.windowTopDeg) || 25;
+  const ground = 4, base = y0 + S - 1 - ground; // row of 0 deg
+  const k = 3; // degrees; the curve is near-linear above this, stretched below
+  const colOf = (az) => {
+    const off = (az - a + 360) % 360;
+    if (off <= span) return x0 + (off / span) * (S - 1);
+    const left = (a - az + 360) % 360, right = (az - b + 360) % 360;
+    return left < right ? x0 - (left / span) * (S - 1) : x0 + S - 1 + (right / span) * (S - 1);
+  };
+  const rowOf = (el) => el >= 0
+    ? base - (Math.log1p(el / k) / Math.log1p(top / k)) * (base - y0)
+    : base - el; // one row per degree below level
+  const inside = (x, y) => x >= x0 && x < x0 + S && y >= y0 && y < y0 + S;
+  const put = (x, y, col) => { x = Math.round(x); y = Math.round(y); if (inside(x, y)) cv.set(x, y, col); };
+  const seg = (xa, ya, xb, yb, col) => {
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(xb - xa), Math.abs(yb - ya))));
+    for (let i = 0; i <= n; i++) put(xa + ((xb - xa) * i) / n, ya + ((yb - ya) * i) / n, col);
+  };
+
+  // Frame, then skyline with ground below it.
+  for (let i = -1; i <= S; i++) {
+    cv.set(x0 + i, y0 - 1, COLORS.faint); cv.set(x0 + i, y0 + S, COLORS.faint);
+    cv.set(x0 - 1, y0 + i, COLORS.faint); cv.set(x0 + S, y0 + i, COLORS.faint);
+  }
+  for (let i = 0; i < S; i++) {
+    const az = Math.round(a + (span * i) / (S - 1)) % 360;
+    const sky = view?.horizon?.[az];
+    const ys = Math.round(rowOf(typeof sky === "number" ? sky : 0));
+    for (let y = ys + 1; y < y0 + S; y++) put(x0 + i, y, [30, 24, 15]);
+    put(x0 + i, ys, [120, 100, 70]);
+  }
+
+  // Trail, fading from dim (oldest) to bright (newest).
+  const pts = (trail || []).map((p) => {
+    const l = lookAngles(view, p.lat, p.lon, p.alt);
+    return [colOf(l.az), rowOf(l.el)];
+  });
+  for (let i = 1; i < pts.length; i++) {
+    const f = 0.35 + 0.5 * (i / (pts.length - 1));
+    seg(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COLORS.white.map((v) => Math.round(v * f)));
+  }
+
+  const now = c.win ? c.look : null;
+  if (now) {
+    const x = Math.round(colOf(now.az)), y = Math.round(rowOf(now.el));
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) put(x + i, y + j, color);
+  } else if (c.entersLook) {
+    // Arrow on the edge where it will come in, pointing inward.
+    const ex = colOf(c.entersLook.az), ey = rowOf(c.entersLook.el);
+    const x = Math.round(Math.max(x0, Math.min(x0 + S - 1, ex)));
+    const y = Math.round(Math.max(y0, Math.min(y0 + S - 1, ey)));
+    const dx = ex < x0 ? 1 : ex > x0 + S - 1 ? -1 : 0, dy = ey < y0 ? 1 : ey > y0 + S - 1 ? -1 : 0;
+    const [ux, uy] = dx || dy ? [dx, dy] : [x - (x0 + S / 2) > 0 ? -1 : 1, 0];
+    put(x, y, color); put(x + ux, y + uy, color);
+    put(x - uy, y + ux, color); put(x + uy, y - ux, color);
+    put(x - uy * 2 - ux, y + ux * 2 - uy, color); put(x + uy * 2 - ux, y - ux * 2 - uy, color);
+  }
+}
+
 /** How high to look, in fists held at arm's length (about 10 degrees each). */
 export function heightWords(el) {
   if (typeof el !== "number") return "";
@@ -147,7 +217,7 @@ export function renderIdle(cv, decision, tz) {
   cv.text(Math.round((W - textWidth(quiet)) / 2), 52, quiet, COLORS.faint);
 }
 
-export function renderFlight(cv, c, view, ts, tz) {
+export function renderFlight(cv, c, view, ts, tz, trail = null) {
   const ac = c.ac;
   const color = KIND_COLOR[c.kind] || COLORS.white;
   const callsign = (ac.flight || ac.r || ac.hex || "").toUpperCase();
@@ -176,13 +246,16 @@ export function renderFlight(cv, c, view, ts, tz) {
 
   // Middle: where to look (compass + elevation gauge), then distance and altitude.
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
-  drawCompass(cv, 11, 45, 10, view, look?.az, color, ac.track ?? ac.true_heading, look?.el);
-  const tx = 26;
+  const wedge = c.win === "rare" ? view?.rare : view?.main;
+  const windowCard = view && wedge && (c.win || c.entersLook);
+  if (windowCard) drawWindowView(cv, 1, 35, 21, view, wedge, c, trail, color);
+  else drawCompass(cv, 11, 45, 10, view, look?.az, color, ac.track ?? ac.true_heading, look?.el);
+  const tx = 25;
   const rate = ac.baro_rate ?? ac.geom_rate;
   const trend = typeof rate === "number" ? (rate > 300 ? "↑" : rate < -300 ? "↓" : "") : "";
   if (look) {
-    cv.text(tx, 34, fit(`${compassWord(look.az)} ${heightWords(look.el)}`, W - tx), COLORS.white);
-    cv.text(tx, 42, fit(`${look.nm.toFixed(1)}NM ${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
+    cv.text(tx, 34, fit(windowCard ? `${compassWord(look.az)} ${look.nm.toFixed(1)}NM` : `${compassWord(look.az)} ${heightWords(look.el)}`, W - tx), COLORS.white);
+    cv.text(tx, 42, fit(windowCard ? `${fmtAlt(c.alt)}${trend}` : `${look.nm.toFixed(1)}NM ${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
   } else {
     cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, W - tx), COLORS.white);
     cv.text(tx, 42, fit(`${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
@@ -199,9 +272,10 @@ export function renderFlight(cv, c, view, ts, tz) {
 }
 
 /** Render a decision to a fresh 128x64 RGB buffer. */
-export function render(decision, view, tz = "America/Denver") {
+/** trail: recent positions of the chosen aircraft (see trailFor). */
+export function render(decision, view, tz = "America/Denver", trail = null) {
   const cv = new Canvas();
-  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz);
+  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail);
   else renderIdle(cv, decision, tz);
   return cv.px;
 }

@@ -40,3 +40,15 @@ export function switchStats(decisions) {
   }
   return { changes: Math.max(0, runs.length - 1), blinks, shortShows: short, examples };
 }
+
+/** Recent positions of one aircraft, oldest first, ending at snapshot idx. */
+export function trailFor(snaps, idx, hex, ms = 120_000) {
+  if (!hex || !snaps?.[idx]) return [];
+  const until = snaps[idx].ts - ms, out = [];
+  for (let i = idx; i >= 0 && snaps[i].ts >= until; i--) {
+    const a = snaps[i].ac.find((x) => x.hex === hex);
+    const alt = typeof a?.alt_geom === "number" ? a.alt_geom : typeof a?.alt_baro === "number" ? a.alt_baro : null;
+    if (a && typeof a.lat === "number" && alt !== null) out.push({ lat: a.lat, lon: a.lon, alt });
+  }
+  return out.reverse();
+}

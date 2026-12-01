@@ -97,7 +97,7 @@
 import { decide, KIND } from "./shared/ranker.mjs";
 import { render, W, H } from "./shared/board.mjs";
 import { typeName } from "./shared/names.mjs";
-import { buildSnapshots } from "./shared/snapshots.mjs";
+import { buildSnapshots, trailFor } from "./shared/snapshots.mjs";
 
 const $ = (id) => document.getElementById(id);
 const KIND_CSS = {
@@ -233,7 +233,7 @@ function show(i) {
   if (!snaps.length) { drawLED(render(null, view, tz)); return; }
   idx = Math.max(0, Math.min(snaps.length - 1, i));
   const d = decisions[idx];
-  drawLED(render(d, view, tz));
+  drawLED(render(d, view, tz, trailFor(snaps, idx, d?.chosen?.hex)));
   $("slider").value = idx;
   $("time").textContent = fmtTime(snaps[idx].ts);
   drawTimeline();
