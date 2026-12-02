@@ -208,11 +208,14 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
 
       if (leader && leader.hex !== current.hex) {
         // A card only in its grace period yields to any qualifying aircraft.
-        const needed = qualifies ? Math.max(t.switchMargin, current.score * t.switchRatio) : 0;
+        // A held card keeps its old score for display only: anything that
+        // qualifies beats it.
+        const needed = qualifies ? Math.max(t.switchMargin, current.score * t.switchRatio) : -Infinity;
         const ahead = leader.score - current.score;
         if (dwell >= t.minDwellMs && ahead >= needed) {
           chosen = leader; lastQualified = ts; held = false;
-          why = `switched: ${leader.ac.flight || leader.hex} is ${ahead} points ahead`;
+          why = qualifies ? `switched: ${leader.ac.flight || leader.hex} is ${ahead} points ahead`
+            : `switched: ${leader.ac.flight || leader.hex} replaces a card whose aircraft left`;
         } else if (qualifies) {
           why = `kept (${leader.ac.flight || leader.hex} only ${ahead} ahead` +
             `${dwell < t.minDwellMs ? `, current shown ${Math.round(dwell / 1000)}s < ${t.minDwellMs / 1000}s` : ""})`;
