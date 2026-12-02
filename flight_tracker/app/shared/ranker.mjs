@@ -160,6 +160,7 @@ export const DEFAULT_TUNING = {
   minDwellMs: 20_000,  // no challenger can replace a card shown for less than this
   switchMargin: 60,    // a challenger must beat the current card by this many points...
   switchRatio: 0.15,
+  heldYieldMs: 20_000, // a held card yields to any qualifying aircraft after this long
   confirmPolls: 2,     // a new card must qualify on this many polls in a row...
   confirmKinds: ["flyover", "emergency"], // ...except these, which show at once   // ...or by this fraction of its score, whichever is larger
 };
@@ -208,9 +209,12 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
 
       if (leader && leader.hex !== current.hex) {
         // A card only in its grace period yields to any qualifying aircraft.
-        // A held card keeps its old score for display only: anything that
-        // qualifies beats it.
-        const needed = qualifies ? Math.max(t.switchMargin, current.score * t.switchRatio) : -Infinity;
+        // A held card keeps its old score for display only. Right away only a
+        // higher-scoring aircraft beats it (its own aircraft may be back on
+        // the next poll); after heldYieldMs anything that qualifies does.
+        const goneMs = ts - lastOk;
+        const needed = qualifies ? Math.max(t.switchMargin, current.score * t.switchRatio)
+          : goneMs >= t.heldYieldMs ? -Infinity : 0;
         const ahead = leader.score - current.score;
         if (dwell >= t.minDwellMs && ahead >= needed) {
           chosen = leader; lastQualified = ts; held = false;
