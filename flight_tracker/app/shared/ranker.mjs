@@ -37,6 +37,17 @@ const ROUTINE_USAFA = new Set(["T53", "SR20", "SR22", "TG16", "TG15", "TG10", "D
 const GLIDER_TYPES = new Set(["GLID", "GLIM", "TG16", "TG15", "TG10", "DG50", "DG1T", "ASK2"]);
 export const isGlider = (ac) => ac.category === "B1" || GLIDER_TYPES.has(ac.t);
 
+// Academy airfield traffic (tow planes, jump plane, trainers, gliders) circles
+// and climbs rather than holding a line. Anything seen close to KAFF and low is
+// treated as local traffic for a while: no look-ahead, it counts once seen.
+export const KAFF_LOCAL = { nm: 2.5, aglFt: 2000, keepMs: 3 * 3600_000 };
+function noteKaffTraffic(local, ac, ts) {
+  if (typeof ac.lat !== "number") return;
+  const alt = typeof ac.alt_baro === "number" ? ac.alt_baro : ac.alt_geom;
+  if (typeof alt !== "number" || alt > PLACES.kaff.elevFt + KAFF_LOCAL.aglFt) return;
+  if (distanceNm(ac.lat, ac.lon, PLACES.kaff.lat, PLACES.kaff.lon) <= KAFF_LOCAL.nm) local.set(ac.hex, ts);
+}
+
 function flyoverCheck(ac, alt, dUsafa) {
   const F = FLYOVER;
   if (dUsafa > F.detectNm || alt > F.campusElevFt + F.maxAglFt) return null;
@@ -67,7 +78,10 @@ function predict(ac, alt, seconds) {
 }
 
 /** Score one aircraft. Returns null when it isn't worth the board at all. */
-export function scoreAircraft(ac, view, ts = null) {
+/** local: Map of hex -> last time seen as KAFF traffic (see decide). */
+export function scoreAircraft(ac, view, ts = null, local = null) {
+  const kaffSeen = local?.get(ac.hex);
+  const kaffLocal = kaffSeen !== undefined && (ts ?? kaffSeen) - kaffSeen <= KAFF_LOCAL.keepMs;
   if (typeof ac.lat !== "number" || typeof ac.lon !== "number") return null;
   const alt = altitudeOf(ac);
   if (alt === null) return null; // on the ground
@@ -88,7 +102,7 @@ export function scoreAircraft(ac, view, ts = null) {
 
   // Look ahead up to two minutes along the current track.
   let entersIn = null, entersLook = null;
-  for (const s of isGlider(ac) ? [] : LOOKAHEAD_S) {
+  for (const s of isGlider(ac) || kaffLocal ? [] : LOOKAHEAD_S) {
     const p = predict(ac, alt, s);
     if (!p) break;
     if (view && win !== "main" && entersIn === null) {
@@ -174,9 +188,13 @@ export const DEFAULT_TUNING = {
 export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
   const t = { ...DEFAULT_TUNING, ...tuning };
   const ts = snapshot.ts;
+  // One map carried along the chain of decisions; old entries pruned hourly.
+  const local = prev?.kaffLocal ?? new Map();
+  for (const ac of snapshot?.ac || []) noteKaffTraffic(local, ac, ts);
+  if (ts % 3600_000 < 15_000) for (const [h, t0] of local) if (ts - t0 > KAFF_LOCAL.keepMs) local.delete(h);
   const cands = [];
   for (const ac of snapshot?.ac || []) {
-    const c = scoreAircraft(ac, view, ts);
+    const c = scoreAircraft(ac, view, ts, local);
     if (c) cands.push(c);
   }
   cands.sort((a, b) => b.score - a.score);
@@ -230,5 +248,5 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
     }
   }
   const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : ts;
-  return { ts, chosen, since, lastQualified, held, why, streaks, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
+  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
 }

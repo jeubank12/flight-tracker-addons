@@ -148,7 +148,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           if (want && trace.length < 300) {
             const ac = snap.ac.find((a) => (a.flight || a.hex).trim().toUpperCase() === want);
             if (ac) {
-              const c = scoreAircraft(ac, v, snap.ts);
+              const c = scoreAircraft(ac, v, snap.ts, prev.kaffLocal);
               trace.push({
                 t: new Date(snap.ts).toISOString().slice(11, 19), shown: prev.chosen?.hex === ac.hex, held: !!prev.held,
                 t_: ac.t, src: ac.type ?? null, seenPos: ac.seen_pos ?? null, alt: c?.alt ?? null, nm: c?.look ? +c.look.nm.toFixed(1) : null, el: c?.look ? +c.look.el.toFixed(2) : null,

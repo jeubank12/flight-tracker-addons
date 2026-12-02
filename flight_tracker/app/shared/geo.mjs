@@ -165,6 +165,7 @@ export function compassWord(az) {
 export const PLACES = {
   usafa: { name: "USAFA", lat: 38.995, lon: -104.86 },
   cos: { name: "COS", lat: 38.8058, lon: -104.7008, elevFt: 6187 },
+  kaff: { name: "KAFF", lat: 38.9694, lon: -104.8128, elevFt: 6572 }, // Academy airfield
 };
 
 /** COS runway an aircraft is lined up with, from its track. */
