@@ -216,7 +216,9 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
         const needed = qualifies ? Math.max(t.switchMargin, current.score * t.switchRatio)
           : goneMs >= t.heldYieldMs ? -Infinity : 0;
         const ahead = leader.score - current.score;
-        if (dwell >= t.minDwellMs && ahead >= needed) {
+        // A prediction never displaces an aircraft that is actually visible.
+        const predictionOverVisible = qualifies && current.win && leader.kind === KIND.SOON;
+        if (dwell >= t.minDwellMs && ahead >= needed && !predictionOverVisible) {
           chosen = leader; lastQualified = ts; held = false;
           why = qualifies ? `switched: ${leader.ac.flight || leader.hex} is ${ahead} points ahead`
             : `switched: ${leader.ac.flight || leader.hex} replaces a card whose aircraft left`;
