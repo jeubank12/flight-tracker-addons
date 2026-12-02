@@ -1,0 +1,58 @@
+// Cloud ceiling and visibility from airport weather reports (METARs), used to
+// decide what can actually be seen. Shared by the server and the browser.
+
+const BLOCKING = new Set(["BKN", "OVC", "OVX", "VV"]); // broken, overcast, sky obscured
+const COVER_WORD = { BKN: "BROKEN", OVC: "OVERCAST", OVX: "OBSCURED", VV: "OBSCURED" };
+export const WX_FRESH_MS = 90 * 60_000; // ignore reports older than this
+
+function parseVisSm(v) {
+  if (typeof v === "number") return v;
+  if (typeof v !== "string") return null;
+  const s = v.replace("+", "").trim();
+  const frac = s.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)$/);
+  if (frac) return (Number(frac[1] || 0)) + Number(frac[2]) / Number(frac[3]);
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** aviationweather.gov /api/data/metar?format=json -> compact station list. */
+export function parseMetars(list) {
+  const latest = new Map();
+  for (const m of Array.isArray(list) ? list : []) {
+    const id = m.icaoId || m.station_id;
+    const obsMs = typeof m.obsTime === "number" ? m.obsTime * 1000 : Date.parse(m.reportTime || m.observation_time || "");
+    if (!id || !Number.isFinite(obsMs)) continue;
+    if (latest.has(id) && latest.get(id).obsMs >= obsMs) continue;
+    const layers = (m.clouds || []).filter((c) => BLOCKING.has(c.cover) && typeof c.base === "number");
+    const ceil = layers.length ? layers.reduce((a, b) => (b.base < a.base ? b : a)) : null;
+    latest.set(id, {
+      id, obsMs,
+      elevFt: typeof m.elev === "number" ? Math.round(m.elev * 3.28084) : null,
+      visSm: parseVisSm(m.visib),
+      ceilingFt: ceil ? ceil.base : null, // above the station
+      cover: ceil ? ceil.cover : null,
+      raw: m.rawOb || m.raw_text || null,
+    });
+  }
+  return [...latest.values()];
+}
+
+/**
+ * Combine stations into what limits seeing: the lowest ceiling (as MSL) and the
+ * worst visibility among reports fresher than WX_FRESH_MS. Null if nothing limits.
+ */
+export function wxState(stations, ts) {
+  let ceilingMsl = Infinity, ceilingAgl = null, cover = null, visSm = Infinity, from = [];
+  for (const s of stations || []) {
+    if (ts - s.obsMs > WX_FRESH_MS) continue;
+    from.push(s.id);
+    if (s.ceilingFt !== null && s.elevFt !== null && s.elevFt + s.ceilingFt < ceilingMsl) {
+      ceilingMsl = s.elevFt + s.ceilingFt; ceilingAgl = s.ceilingFt; cover = s.cover;
+    }
+    if (typeof s.visSm === "number" && s.visSm < visSm) visSm = s.visSm;
+  }
+  if (!from.length) return null;
+  const label = ceilingAgl !== null && ceilingAgl < 12000 ? `${COVER_WORD[cover] || cover} ${ceilingAgl}FT`
+    : visSm < 5 ? `VISIBILITY ${visSm < 1 ? visSm.toFixed(1) : Math.round(visSm)} MI` : null;
+  return { ceilingMsl, visNm: visSm * 0.868976, label, from };
+}

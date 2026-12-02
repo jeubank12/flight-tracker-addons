@@ -60,6 +60,8 @@ which zcat and Python's `gzip` module both handle).
 | `view_night_sight_nm` | 20 | After dark (sun more than 6° below the horizon), aircraft are seen by their lights instead: anything within this distance counts, whatever its size. High jets count only by their lights at night, since contrails can't be seen. |
 | `board_up_deg` | 0 | Compass bearing shown at the top of the board's radar. Set it to the direction you face when looking out, so the arrow points where to look. A small tick marks north. Used for cards outside the window (USAFA flyovers). |
 | `view_window_top_deg` | 25 | How high the top of the window reaches, in degrees above level from where you sit. Sets the vertical scale of the board's window picture. |
+| `weather_stations` | KCOS | Airport weather stations (ICAO codes, comma-separated) whose reports limit what counts as visible. The lowest broken or overcast cloud layer is a ceiling: nothing above it counts. The worst reported visibility caps distance. Reports older than 90 minutes are ignored, so a part-time station simply drops out. Leave empty to ignore weather. |
+| `weather_minutes` | 30 | How often to fetch the weather reports. |
 | `view_height_m` | 2 | Eye height above ground. |
 | `view_heywhatsthat_id` | empty | ID of a heywhatsthat.com panorama made at the home location. The add-on downloads its terrain skyline once (cached in the add-on's private storage) and uses it for every bearing; `view_horizon` then only fills gaps. |
 | `view_horizon` | empty | Optional skyline: two or more `lat,lon,elevM` points separated by `;`, tracing the farthest ground you can see (a ridge, a road). Where it covers a bearing, aircraft must appear above that ground instead of `view_min_elevation_deg`. Kept in the add-on settings only. |

@@ -12,6 +12,7 @@
 // valid gzip, so a crash loses at most one flush interval and never corrupts
 // earlier data. Oldest files are deleted once the total passes retention_mb.
 
+import { parseMetars, wxState } from "./shared/weather.mjs";
 import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -19,7 +20,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.7.8";
+const VERSION = "0.8.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -344,6 +345,34 @@ export async function fetchSnapshot(url, headers) {
   return { ...body, ac: list, now: body.now ?? body.ctime ?? Date.now() };
 }
 
+// Airport weather (cloud ceiling, visibility) every weather_minutes, written
+// into the recordings so replays use the weather of the time.
+async function weatherLoop(opts, writer, stats, signal) {
+  const ids = String(opts.weather_stations || "").split(/[\s,]+/).filter((s) => /^[A-Za-z0-9]{3,4}$/.test(s)).map((s) => s.toUpperCase());
+  const everyMs = Math.max(5, Number(opts.weather_minutes) || 30) * 60_000;
+  if (!ids.length) { log("weather: no stations configured; skipping"); return; }
+  const url = process.env.FT_WX_URL || `https://aviationweather.gov/api/data/metar?ids=${ids.join(",")}&format=json&hours=3`;
+  log(`weather: ${ids.join(", ")} every ${everyMs / 60_000} min`);
+  while (!signal.aborted) {
+    let waitMs = everyMs;
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": userAgent(opts), Accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const stations = parseMetars(text.trim() ? JSON.parse(text) : []);
+      writer.append({ ts: Date.now(), kind: "wx", stations });
+      const st = wxState(stations, Date.now());
+      stats.weather = { at: new Date().toISOString(), stations: stations.map((s) => `${s.id} ${s.raw || ""}`.trim()), limit: st?.label ?? "none" };
+      log(`weather: ${stations.map((s) => `${s.id} ceiling ${s.ceilingFt ?? "none"} vis ${s.visSm ?? "?"}`).join("; ") || "no reports"} -> ${st?.label ?? "no limit"}`);
+    } catch (e) {
+      stats.weather = { ...(stats.weather || {}), error: `${new Date().toISOString()} ${e.message}` };
+      log(`weather: ${e.message}; retrying in 5 min`);
+      waitMs = 5 * 60_000;
+    }
+    await new Promise((r) => { const t = setTimeout(r, waitMs); signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true }); });
+  }
+}
+
 async function pollLoop(kind, opts, writer, stats, signal) {
   const baseMs = (kind === "mil" ? opts.mil_poll_seconds : opts.poll_seconds) * 1000;
   let failures = 0;
@@ -646,6 +675,7 @@ export async function main() {
   await housekeeping(true);
   const loops = [pollLoop("point", opts, writer, stats, ctrl.signal)];
   if (opts.mil_poll_seconds > 0) loops.push(pollLoop("mil", opts, writer, stats, ctrl.signal));
+  loops.push(weatherLoop(opts, writer, stats, ctrl.signal));
   await Promise.all(loops);
 }
 

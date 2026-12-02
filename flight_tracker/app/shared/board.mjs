@@ -230,7 +230,7 @@ export function renderIdle(cv, decision, tz) {
   const n = decision?.nearby ?? 0;
   const line = `${n} AIRCRAFT NEARBY`;
   cv.text(Math.round((W - textWidth(line)) / 2), 40, line, COLORS.dim);
-  const quiet = "QUIET SKIES";
+  const quiet = decision?.wx?.label || "QUIET SKIES";
   cv.text(Math.round((W - textWidth(quiet)) / 2), 52, quiet, COLORS.faint);
 }
 

@@ -7,6 +7,7 @@
 //
 // Reference points are public landmarks (no home location here).
 
+import { wxState } from "./shared/weather.mjs";
 import { createReadStream, promises as fs } from "node:fs";
 import { createGunzip } from "node:zlib";
 import readline from "node:readline";
@@ -242,11 +243,13 @@ export async function buildDigest({ recordingsDir, day, tz, view = null }) {
   const gaps = [];
   const hourly = new Array(24).fill(0);
   const sources = {};
+  let wxStations = null; // latest weather report seen while reading
 
   for (const f of utcHourFiles(recordingsDir, start, end)) {
     try { await fs.access(f); } catch { continue; }
     for await (const rec of readRecords(f)) {
       if (rec.ts < start || rec.ts >= end) continue;
+      if (rec.kind === "wx") { wxStations = rec.stations; continue; }
       if (rec.kind === "point") {
         snapshots++;
         sources[rec.src] = (sources[rec.src] || 0) + 1;
@@ -256,6 +259,8 @@ export async function buildDigest({ recordingsDir, day, tz, view = null }) {
       } else {
         milSnapshots++;
       }
+      const wx = view && wxStations ? wxState(wxStations, rec.ts) : null;
+      const recView = wx ? { ...view, wx } : view;
       for (const ac of rec.ac || []) {
         if (!ac.hex) continue;
         let tr = live.get(ac.hex);
@@ -267,7 +272,7 @@ export async function buildDigest({ recordingsDir, day, tz, view = null }) {
             hourly[localHourOf(rec.ts, tz)]++;
           }
         }
-        updateTrack(tr, ac, rec.ts, view);
+        updateTrack(tr, ac, rec.ts, recView);
       }
     }
   }

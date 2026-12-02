@@ -164,7 +164,11 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
     reasons.push("out of sight and not coming into view");
     score = Math.min(score, 100);
   }
-  if (geoWin && !win) reasons.push(`in the window but too ${dark ? "far for its lights" : "small"} to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
+  if (geoWin && !win) {
+    if (view.wx && alt >= view.wx.ceilingMsl) reasons.push(`in the window but above the clouds (${view.wx.label || "ceiling"})`);
+    else if (view.wx && look.nm > view.wx.visNm) reasons.push(`in the window but beyond the visibility (${(view.wx.visNm / 0.868976).toFixed(0)} mi)`);
+    else reasons.push(`in the window but too ${dark ? "far for its lights" : "small"} to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
+  }
   return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
@@ -185,8 +189,10 @@ export const DEFAULT_TUNING = {
  * qualifying (edge of the window, a missed poll, a prediction that flickers),
  * and a different aircraft only takes over when it is clearly better.
  */
-export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
+export function decide(snapshot, baseView, prev = null, tuning = DEFAULT_TUNING) {
   const t = { ...DEFAULT_TUNING, ...tuning };
+  // The weather at this moment limits what can be seen.
+  const view = snapshot?.wx && baseView ? { ...baseView, wx: snapshot.wx } : baseView;
   const ts = snapshot.ts;
   // One map carried along the chain of decisions; old entries pruned hourly.
   const local = prev?.kaffLocal ?? new Map();
@@ -248,5 +254,5 @@ export function decide(snapshot, view, prev = null, tuning = DEFAULT_TUNING) {
     }
   }
   const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : ts;
-  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
+  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
 }

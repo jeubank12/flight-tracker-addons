@@ -145,6 +145,11 @@ export function windowFor(view, look, ac = null, altFt = null, ts = null) {
   // Too small (or, at night, too dim) to pick out at this distance. Contrails
   // are exempt by day: high traffic is seen by its trail, not its airframe.
   if (ac) {
+    // Weather: nothing above the cloud deck, nothing beyond the visibility.
+    if (view.wx) {
+      if (typeof altFt === "number" && altFt >= view.wx.ceilingMsl) return null;
+      if (look.nm > view.wx.visNm) return null;
+    }
     const dark = ts && isDark(view.home, ts);
     if ((dark || !(altFt >= HIGH_FT)) && look.nm > seeRangeNm(view, ac, ts)) return null;
   }

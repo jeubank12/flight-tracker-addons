@@ -1,3 +1,5 @@
+import { wxState } from "./weather.mjs";
+
 // Turns recorded records into snapshots for the ranker. Shared by the
 // preview page and the server.
 
@@ -9,12 +11,17 @@
 export function buildSnapshots(records) {
   const points = records.filter((r) => r.kind === "point").sort((a, b) => a.ts - b.ts);
   const mil = records.filter((r) => r.kind === "mil").sort((a, b) => a.ts - b.ts);
-  let m = -1;
+  const wx = records.filter((r) => r.kind === "wx").sort((a, b) => a.ts - b.ts);
+  let m = -1, w = -1;
   return points.map((p) => {
     while (m + 1 < mil.length && mil[m + 1].ts <= p.ts) m++;
+    while (w + 1 < wx.length && wx[w + 1].ts <= p.ts) w++;
     const extra = m >= 0 && p.ts - mil[m].ts < 120_000 ? mil[m].ac : [];
     const seen = new Set(p.ac.map((a) => a.hex));
-    return { ts: p.ts, ac: p.ac.concat(extra.filter((a) => !seen.has(a.hex))) };
+    const snap = { ts: p.ts, ac: p.ac.concat(extra.filter((a) => !seen.has(a.hex))) };
+    const state = w >= 0 ? wxState(wx[w].stations, p.ts) : null;
+    if (state) snap.wx = state;
+    return snap;
   });
 }
 
