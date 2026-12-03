@@ -223,6 +223,13 @@ export function heightWords(el) {
   return `${f} FIST${f === 1 ? "" : "S"} UP`;
 }
 
+/** Countdown to a predicted arrival, given milliseconds remaining. */
+export function countdownText(ms) {
+  const s = Math.ceil(ms / 1000);
+  if (s <= 0) return "ARRIVING NOW";
+  return `IN VIEW IN ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 export function renderIdle(cv, decision, tz, clockTs = null) {
   const clock = fmtClock(clockTs ?? decision?.ts ?? Date.now(), tz);
   const x = Math.round((W - textWidth(clock, 3)) / 2);
@@ -287,7 +294,8 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const clock = fmtClock(clockTs ?? ts, tz);
   const cw = textWidth(clock);
   cv.text(W - cw, 57, clock, COLORS.dim);
-  cv.text(0, 57, fit(c.status, W - cw - 4), color);
+  const status = c.countdownTo ? countdownText(c.countdownTo - (clockTs ?? ts)) : c.status;
+  cv.text(0, 57, fit(status, W - cw - 4), color);
 }
 
 /** Render a decision to a fresh 128x64 RGB buffer. */

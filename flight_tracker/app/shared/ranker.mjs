@@ -169,7 +169,10 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
     else if (view.wx && look.nm > view.wx.visNm) reasons.push(`in the window but beyond the visibility (${(view.wx.visNm / 0.868976).toFixed(0)} mi)`);
     else reasons.push(`in the window but too ${dark ? "far for its lights" : "small"} to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
   }
-  return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
+  // For "IN VIEW IN m:ss" cards, the predicted arrival as a time, so the board
+  // can count down every second instead of in steps of the poll interval.
+  const countdownTo = ts && entersIn !== null && status?.startsWith("IN VIEW IN") ? ts + entersIn * 1000 : null;
+  return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, countdownTo, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
 export const DEFAULT_TUNING = {

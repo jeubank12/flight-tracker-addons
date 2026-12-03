@@ -81,3 +81,18 @@ test("the clock shows the time it is given, not the time of the data", () => {
   const a = card("in-view", "visible"), b = card("in-view", "visible", ts + 3 * 60_000);
   assert.ok(!Buffer.from(a).equals(Buffer.from(b)), "card footer clock moves with real time");
 });
+
+test("the arrival countdown ticks with the clock, not with the polls", async () => {
+  const { countdownText } = await import("../shared/board.mjs");
+  assert.equal(countdownText(45_000), "IN VIEW IN 0:45");
+  assert.equal(countdownText(44_200), "IN VIEW IN 0:45", "rounds up: never shows 0:00 early");
+  assert.equal(countdownText(61_000), "IN VIEW IN 1:01");
+  assert.equal(countdownText(0), "ARRIVING NOW");
+  // A card predicted to arrive in 45 s, drawn 3 s and 13 s after its data.
+  const c = { hex: "abc123", ac: { hex: "abc123", flight: "TST1", t: "B738", alt_baro: 9000, gs: 250, track: 0 },
+    kind: KIND.SOON, score: 500, alt: 9000, dCos: 10, look: null, reasons: [], win: null, entersLook: null,
+    status: "IN VIEW IN 0:45", countdownTo: ts + 45_000 };
+  const frames = [3_000, 13_000, 13_400].map((dt) => Buffer.from(render({ ts, chosen: c }, view, "UTC", null, ts + dt)));
+  assert.ok(!frames[0].equals(frames[1]), "0:42 and 0:32 differ");
+  assert.ok(frames[1].equals(frames[2]), "same second, same frame");
+});
