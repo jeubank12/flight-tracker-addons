@@ -74,11 +74,12 @@ export function genRecords(r, home, { minutes = 90, flights = 30, t0 = Date.pars
     const [lat, lon] = at(home, r() * 360, between(r, 1, 30));
     return {
       hex: `f${i.toString(16).padStart(5, "0")}`, flight: `${pick(r, ["SWA", "UAL", "SKW", "N", "RCH", "THNDR"])}${100 + i}`,
-      t: type, category, dbFlags: r() < 0.2 ? 1 : 0, squawk: r() < 0.03 ? "7700" : "1200",
+      // The first two flights are always military, so every world has some.
+      t: type, category, dbFlags: i < 2 || r() < 0.2 ? 1 : 0, squawk: r() < 0.03 ? "7700" : "1200",
       lat, lon, alt: Math.round(home.elevM * 3.28 + between(r, 1000, glider ? 4000 : 35000)),
       gs: glider ? between(r, 40, 70) : between(r, 80, 480), track: r() * 360,
       rate: Math.round(between(r, -1500, 1500)), turn: glider || r() < 0.15 ? between(r, 3, 9) : 0,
-      start: t0 + r() * minutes * 60_000, life: between(r, 3, 25) * 60_000,
+      start: t0 + r() * minutes * (i < 2 ? 0.5 : 1) * 60_000, life: between(r, i < 2 ? 10 : 3, 25) * 60_000,
     };
   });
   const recs = [];
