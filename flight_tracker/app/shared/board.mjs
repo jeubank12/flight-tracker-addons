@@ -223,8 +223,8 @@ export function heightWords(el) {
   return `${f} FIST${f === 1 ? "" : "S"} UP`;
 }
 
-export function renderIdle(cv, decision, tz) {
-  const clock = fmtClock(decision?.ts ?? Date.now(), tz);
+export function renderIdle(cv, decision, tz, clockTs = null) {
+  const clock = fmtClock(clockTs ?? decision?.ts ?? Date.now(), tz);
   const x = Math.round((W - textWidth(clock, 3)) / 2);
   cv.text(x, 8, clock, COLORS.amber, 3);
   const n = decision?.nearby ?? 0;
@@ -234,7 +234,7 @@ export function renderIdle(cv, decision, tz) {
   cv.text(Math.round((W - textWidth(quiet)) / 2), 52, quiet, COLORS.faint);
 }
 
-export function renderFlight(cv, c, view, ts, tz, trail = null, held = false) {
+export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null) {
   const ac = c.ac;
   const color = KIND_COLOR[c.kind] || COLORS.white;
   const callsign = (ac.flight || ac.r || ac.hex || "").toUpperCase();
@@ -284,17 +284,21 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false) {
   }
 
   // Footer: status and clock, separated by a faint rule.
-  const clock = fmtClock(ts, tz);
+  const clock = fmtClock(clockTs ?? ts, tz);
   const cw = textWidth(clock);
   cv.text(W - cw, 57, clock, COLORS.dim);
   cv.text(0, 57, fit(c.status, W - cw - 4), color);
 }
 
 /** Render a decision to a fresh 128x64 RGB buffer. */
-/** trail: recent positions of the chosen aircraft (see trailFor). */
-export function render(decision, view, tz = "America/Denver", trail = null) {
+/**
+ * trail: recent positions of the chosen aircraft (see trailFor).
+ * clockTs: the time to show on the clock. Live displays pass the real time so
+ * the clock never waits on data; replay leaves it out to show the data's time.
+ */
+export function render(decision, view, tz = "America/Denver", trail = null, clockTs = null) {
   const cv = new Canvas();
-  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held);
-  else renderIdle(cv, decision, tz);
+  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs);
+  else renderIdle(cv, decision, tz, clockTs);
   return cv.px;
 }

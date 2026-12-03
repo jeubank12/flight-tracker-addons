@@ -12,6 +12,7 @@
 // valid gzip, so a crash loses at most one flush interval and never corrupts
 // earlier data. Oldest files are deleted once the total passes retention_mb.
 
+import { retryPlan } from "./retry.mjs";
 import { parseMetars, wxState } from "./shared/weather.mjs";
 import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync, writeFileSync } from "node:fs";
@@ -20,13 +21,14 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.8.3";
+const VERSION = "0.8.4";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
 const SUMMARY_MS = 10 * 60_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
-const FETCH_TIMEOUT_MS = 15_000;
+const FETCH_TIMEOUT_MS = 6_000; // a healthy source answers in about a second
+
 
 // ---------- options ----------
 
@@ -387,7 +389,8 @@ async function pollLoop(kind, opts, writer, stats, signal) {
       // Every source is cooling down; sleep until the first one is back.
       waitMs = Math.max(baseMs, Math.min(earliestCooldownEnd(opts) - started, MAX_BACKOFF_MS));
     } else {
-      const name = usable[0];
+      // After one failure, the retry plan may pick the next source instead.
+      const name = failures ? retryPlan(failures, usable, baseMs).next : usable[0];
       try {
         const body = await fetchSnapshot(sourceUrl(opts, name, kind), sourceHeaders(opts, name));
         let ac = body.ac.map(trimAircraft);
@@ -425,7 +428,7 @@ async function pollLoop(kind, opts, writer, stats, signal) {
           // Another source may still be usable: try it promptly.
           waitMs = availableSources(opts).length ? 1000 : baseMs;
         } else {
-          waitMs = Math.min(MAX_BACKOFF_MS, baseMs * 2 ** Math.min(failures, 6));
+          waitMs = retryPlan(failures, usable, baseMs).waitMs;
           if (failures === 1 || failures % 10 === 0) {
             log(`${kind}: ${name} ${e.message} (failure ${failures}); retrying in ${Math.round(waitMs / 1000)}s`);
           }

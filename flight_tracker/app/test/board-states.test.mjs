@@ -24,7 +24,7 @@ const { home, view } = makeWorld(r);
 const ts = Date.parse("2026-11-28T18:00:00Z");
 const mid = (view.main[0] + 22.5) % 360;
 
-function card(kind, state) {
+function card(kind, state, clockTs = null) {
   const nm = 6, alt = Math.round(home.elevM * 3.28 + 4000);
   const inside = at(home, mid, nm), outside = at(home, (view.main[0] - 25 + 360) % 360, nm);
   const [lat, lon] = state === "leaving" ? outside : inside;
@@ -39,7 +39,7 @@ function card(kind, state) {
     return { lat: state === "leaving" && k === 0 ? lat : la, lon: state === "leaving" && k === 0 ? lon : lo, alt };
   });
   const decision = { ts, chosen: c, held: state === "held" || state === "leaving" };
-  return render(decision, view, "UTC", trail);
+  return render(decision, view, "UTC", trail, clockTs);
 }
 
 const KINDS = Object.values(KIND).filter((k) => k !== KIND.IDLE);
@@ -71,4 +71,13 @@ test("idle screen shows the weather limit instead of QUIET SKIES", () => {
   const withWx = render({ ts, chosen: null, nearby: 3, wx: { label: "OVERCAST 4000FT" } }, view, "UTC");
   const clear = render({ ts, chosen: null, nearby: 3, wx: null }, view, "UTC");
   assert.ok(!Buffer.from(withWx).equals(Buffer.from(clear)), "the label changes the idle screen");
+});
+
+test("the clock shows the time it is given, not the time of the data", () => {
+  const decision = { ts, chosen: null, nearby: 0, wx: null };
+  const atData = render(decision, view, "UTC");
+  const later = render(decision, view, "UTC", null, ts + 3 * 60_000);
+  assert.ok(!Buffer.from(atData).equals(Buffer.from(later)), "idle clock moves with real time");
+  const a = card("in-view", "visible"), b = card("in-view", "visible", ts + 3 * 60_000);
+  assert.ok(!Buffer.from(a).equals(Buffer.from(b)), "card footer clock moves with real time");
 });

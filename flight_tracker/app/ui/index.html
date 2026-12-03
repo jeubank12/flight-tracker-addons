@@ -234,11 +234,19 @@ function fmtTime(ts) {
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
+function drawBoard() {
+  const d = decisions[idx];
+  const live = mode === "live" && idx === snaps.length - 1;
+  drawLED(render(d, view, tz, trailFor(snaps, idx, d?.chosen?.hex), live ? Date.now() : null));
+}
+
 function show(i) {
   if (!snaps.length) { drawLED(render(null, view, tz)); return; }
   idx = Math.max(0, Math.min(snaps.length - 1, i));
   const d = decisions[idx];
-  drawLED(render(d, view, tz, trailFor(snaps, idx, d?.chosen?.hex)));
+  // Live: the clock shows the real time, redrawn every second (see below),
+  // so a slow data source never stops it. Replay shows the data's own time.
+  drawBoard();
   $("slider").value = idx;
   $("time").textContent = fmtTime(snaps[idx].ts);
   drawTimeline();
@@ -351,6 +359,7 @@ window.addEventListener("resize", () => show(idx));
   await loadDay(days[0]);
   show(snaps.length - 1);
   setInterval(pollTail, (cfg.pollSeconds || 10) * 1000);
+  setInterval(() => { if (mode === "live" && snaps.length && idx === snaps.length - 1) drawBoard(); }, 1000);
   setInterval(setStatus, 5000);
 })().catch((e) => { $("status").textContent = `Failed to load: ${e.message}`; });
 </script>
