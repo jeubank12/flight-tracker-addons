@@ -1,0 +1,74 @@
+// Every card type in every state draws the right picture. Cards are rendered
+// through the same render() the board uses, with a fuzzed observer.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { render, COLORS, KIND_COLOR, W } from "../shared/board.mjs";
+import { KIND } from "../shared/ranker.mjs";
+import { lookAngles } from "../shared/geo.mjs";
+import { rng, makeWorld, at, SEED } from "./helpers.mjs";
+
+// Layout of the picture area (see drawWindowView / drawCompass in board.mjs).
+const FRAME = { x0: 1, y0: 35, S: 21 };
+const px = (buf, x, y) => [buf[(y * W + x) * 3], buf[(y * W + x) * 3 + 1], buf[(y * W + x) * 3 + 2]];
+const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+function countInFrame(buf, color) {
+  let n = 0;
+  for (let y = FRAME.y0; y < FRAME.y0 + FRAME.S; y++) for (let x = FRAME.x0; x < FRAME.x0 + FRAME.S; x++) if (same(px(buf, x, y), color)) n++;
+  return n;
+}
+const hasWindowFrame = (buf) => [36, 45, 54].every((y) => same(px(buf, 0, y), COLORS.faint));
+const textRowLit = (buf, y) => { for (let x = 26; x < W; x++) if (px(buf, x, y).some((v) => v > 0)) return true; return false; };
+
+const r = rng(SEED + 3);
+const { home, view } = makeWorld(r);
+const ts = Date.parse("2026-11-28T18:00:00Z");
+const mid = (view.main[0] + 22.5) % 360;
+
+function card(kind, state) {
+  const nm = 6, alt = Math.round(home.elevM * 3.28 + 4000);
+  const inside = at(home, mid, nm), outside = at(home, (view.main[0] - 25 + 360) % 360, nm);
+  const [lat, lon] = state === "leaving" ? outside : inside;
+  const ac = { hex: "abc123", flight: "TST42", t: "B738", r: "N1TST", alt_baro: alt, gs: 250, track: 90, baro_rate: 0, lat, lon, dbFlags: 1, squawk: "7700" };
+  const look = lookAngles(view, lat, lon, alt);
+  const c = { hex: ac.hex, ac, kind, score: 700, alt, dCos: 10, look, reasons: [], status: "TEST",
+    win: state === "visible" ? "main" : null,
+    entersLook: state === "entering" ? lookAngles(view, outside[0], outside[1], alt) : null };
+  // Trail: a short path ending where the aircraft is now.
+  const trail = [0.6, 0.4, 0.2, 0].map((k) => {
+    const [la, lo] = at(home, (look.az - 8 * k + 360) % 360, nm);
+    return { lat: state === "leaving" && k === 0 ? lat : la, lon: state === "leaving" && k === 0 ? lon : lo, alt };
+  });
+  const decision = { ts, chosen: c, held: state === "held" || state === "leaving" };
+  return render(decision, view, "UTC", trail);
+}
+
+const KINDS = Object.values(KIND).filter((k) => k !== KIND.IDLE);
+const STATES = ["visible", "entering", "held", "leaving"];
+
+for (const kind of KINDS) {
+  for (const state of STATES) {
+    test(`${kind} card, ${state}`, () => {
+      const buf = card(kind, state);
+      const color = KIND_COLOR[kind];
+      assert.ok(color, `${kind} has a color`);
+      assert.ok(textRowLit(buf, 34), "direction/distance line drawn");
+
+      if (kind === KIND.FLYOVER) {
+        // Flyovers happen outside the windows: compass, never the window picture.
+        assert.ok(!hasWindowFrame(buf), "no window picture");
+        return;
+      }
+      assert.ok(hasWindowFrame(buf), "window picture drawn");
+      const full = countInFrame(buf, color);
+      if (state === "visible") assert.ok(full >= 9, `bright marker in the window (${full} px)`);
+      if (state === "entering") assert.ok(full >= 3 && full <= 8, `arrow at the edge (${full} px)`);
+      if (state === "held" || state === "leaving") assert.equal(full, 0, "no full-brightness marker once the aircraft has left");
+    });
+  }
+}
+
+test("idle screen shows the weather limit instead of QUIET SKIES", () => {
+  const withWx = render({ ts, chosen: null, nearby: 3, wx: { label: "OVERCAST 4000FT" } }, view, "UTC");
+  const clear = render({ ts, chosen: null, nearby: 3, wx: null }, view, "UTC");
+  assert.ok(!Buffer.from(withWx).equals(Buffer.from(clear)), "the label changes the idle screen");
+});

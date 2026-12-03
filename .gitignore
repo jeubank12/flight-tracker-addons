@@ -1,0 +1,6 @@
+# Test and scratch output
+*.rgb
+*.png
+!flight_tracker/icon.png
+!flight_tracker/logo.png
+node_modules/

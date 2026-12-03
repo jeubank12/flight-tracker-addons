@@ -1,0 +1,23 @@
+name: tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    defaults:
+      run:
+        working-directory: flight_tracker/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      # Each run fuzzes a new random observer; the seed is printed at the top
+      # of the output so a failure can be reproduced with FT_TEST_SEED.
+      - run: npm test
+      - name: Three more random worlds
+        run: for i in 1 2 3; do npm test || exit 1; done

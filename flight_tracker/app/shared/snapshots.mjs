@@ -4,25 +4,48 @@ import { wxState } from "./weather.mjs";
 // preview page and the server.
 
 /**
- * Point records carry the local area; military records carry wider-area
- * military traffic. Merge the latest military record (if under 2 minutes
- * old) into each point snapshot.
+ * The one way snapshots are built, live or replayed. Point records carry the
+ * local area (one per poll); military records carry wider-area military
+ * traffic (about once a minute); weather records carry airport reports (about
+ * every 30 minutes). The stream remembers the latest military and weather
+ * record across batches, so feeding records one poll at a time gives exactly
+ * the same snapshots as feeding a whole day at once.
  */
-export function buildSnapshots(records) {
-  const points = records.filter((r) => r.kind === "point").sort((a, b) => a.ts - b.ts);
-  const mil = records.filter((r) => r.kind === "mil").sort((a, b) => a.ts - b.ts);
-  const wx = records.filter((r) => r.kind === "wx").sort((a, b) => a.ts - b.ts);
-  let m = -1, w = -1;
-  return points.map((p) => {
-    while (m + 1 < mil.length && mil[m + 1].ts <= p.ts) m++;
-    while (w + 1 < wx.length && wx[w + 1].ts <= p.ts) w++;
-    const extra = m >= 0 && p.ts - mil[m].ts < 120_000 ? mil[m].ac : [];
+export class SnapshotStream {
+  constructor() {
+    this.mil = null; // latest military record
+    this.wx = null;  // latest weather record
+    this.pending = []; // out-of-order mil/wx records newer than the last point
+    this.lastPointTs = -Infinity;
+  }
+
+  /** Add records (any order within the batch); returns the new snapshots. */
+  push(records) {
+    const sorted = [...records].sort((a, b) => a.ts - b.ts || (a.kind === "point") - (b.kind === "point"));
+    const out = [];
+    for (const r of sorted) {
+      if (r.kind === "mil") { if (!this.mil || r.ts >= this.mil.ts) this.mil = r; continue; }
+      if (r.kind === "wx") { if (!this.wx || r.ts >= this.wx.ts) this.wx = r; continue; }
+      if (r.kind !== "point" || r.ts <= this.lastPointTs) continue;
+      this.lastPointTs = r.ts;
+      out.push(this.#snapshot(r));
+    }
+    return out;
+  }
+
+  #snapshot(p) {
+    const extra = this.mil && this.mil.ts <= p.ts && p.ts - this.mil.ts < 120_000 ? this.mil.ac : [];
     const seen = new Set(p.ac.map((a) => a.hex));
     const snap = { ts: p.ts, ac: p.ac.concat(extra.filter((a) => !seen.has(a.hex))) };
-    const state = w >= 0 ? wxState(wx[w].stations, p.ts) : null;
+    const state = this.wx && this.wx.ts <= p.ts ? wxState(this.wx.stations, p.ts) : null;
     if (state) snap.wx = state;
     return snap;
-  });
+  }
+}
+
+/** A whole batch of records at once (replay, diagnostics). */
+export function buildSnapshots(records) {
+  return new SnapshotStream().push(records);
 }
 
 /** Card changes and blinks (a card that disappears and returns within a minute). */

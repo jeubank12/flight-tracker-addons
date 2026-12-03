@@ -20,7 +20,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.8.1";
+const VERSION = "0.8.3";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -404,7 +404,9 @@ async function pollLoop(kind, opts, writer, stats, signal) {
           }
           ac = filterMil(ac, opts);
         }
-        writer.append({ ts: started, kind, src: name, now: body.now, ac });
+        // Stamped when the data arrived (not when the fetch started), so
+        // records are always written and served in time order.
+        writer.append({ ts: Date.now(), kind, src: name, now: body.now, ac });
         noteSourceSuccess(name);
         stats[kind].ok++;
         stats[kind].aircraft += ac.length;
@@ -546,15 +548,17 @@ export async function main() {
   await fs.mkdir(dir, { recursive: true });
   const statusPath = path.join(path.dirname(dir), "status.json");
   const writer = new Writer(dir);
-  // Recent records for the live preview (last two hours, in memory).
+  // Recent records for the live preview (last two hours, in memory), each
+  // with a delivery number so a client can ask for "everything after N".
   const ring = [];
   const RING_MS = 2 * 3_600_000;
+  let seq = 0;
   const appendRecord = writer.append.bind(writer);
   writer.append = (rec) => {
     appendRecord(rec);
-    ring.push(rec);
+    ring.push({ seq: ++seq, rec });
     const cutoff = Date.now() - RING_MS;
-    while (ring.length && ring[0].ts < cutoff) ring.shift();
+    while (ring.length && ring[0].rec.ts < cutoff) ring.shift();
   };
   const stats = {
     version: VERSION,

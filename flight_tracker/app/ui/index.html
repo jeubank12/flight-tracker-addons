@@ -97,7 +97,7 @@
 import { decide, KIND } from "./shared/ranker.mjs";
 import { render, W, H } from "./shared/board.mjs";
 import { typeName } from "./shared/names.mjs";
-import { buildSnapshots, trailFor } from "./shared/snapshots.mjs";
+import { SnapshotStream, trailFor } from "./shared/snapshots.mjs";
 
 const $ = (id) => document.getElementById(id);
 const KIND_CSS = {
@@ -120,31 +120,27 @@ const FILTERS = {
 };
 
 let cfg = null, view = null, tz = "America/Denver";
-let snaps = [], decisions = [], idx = 0, mode = "live", playing = null, lastTs = 0, follow = true;
+let snaps = [], decisions = [], idx = 0, mode = "live", playing = null, tailSeq = 0, follow = true;
 
 // ---------- data ----------
 function decideFrom(start) {
   for (let i = start; i < snaps.length; i++) decisions[i] = decide(snaps[i], view, i ? decisions[i - 1] : null);
 }
 
-// The latest military and weather records, carried into each live poll: they
-// arrive less often than the point polls, so a poll's own batch rarely has one.
-const carry = { mil: null, wx: null };
-function noteCarry(records) {
-  for (const r of records) if ((r.kind === "mil" || r.kind === "wx") && (!carry[r.kind] || r.ts >= carry[r.kind].ts)) carry[r.kind] = r;
-}
+// One stream per loaded day: the day's records go in first, then each live
+// poll's, so live and replay build snapshots exactly the same way.
+let stream = new SnapshotStream();
 
 async function loadDay(day) {
   $("status").textContent = `Loading ${day}…`;
   const res = await fetch(`api/day?day=${day}`);
   const text = await res.text();
   const records = text.split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  snaps = buildSnapshots(records);
-  carry.mil = carry.wx = null;
-  noteCarry(records);
+  stream = new SnapshotStream();
+  snaps = stream.push(records);
   decisions = new Array(snaps.length);
   decideFrom(0);
-  lastTs = records.reduce((m, r) => Math.max(m, r.ts), 0);
+  tailSeq = 0; // the first live poll takes the whole recent buffer; the stream skips repeats
   $("slider").max = Math.max(0, snaps.length - 1);
   drawTimeline();
   setStatus();
@@ -153,14 +149,12 @@ async function loadDay(day) {
 async function pollTail() {
   if (mode !== "live") return;
   try {
-    const res = await fetch(`api/tail?since=${lastTs}`);
-    const { records } = await res.json();
+    const res = await fetch(`api/tail?after=${tailSeq}`);
+    const { records, seq } = await res.json();
+    tailSeq = seq ?? tailSeq;
     if (records.length) {
-      lastTs = records.reduce((m, r) => Math.max(m, r.ts), lastTs);
       const start = snaps.length;
-      const batch = [carry.mil, carry.wx].filter(Boolean).concat(records);
-      noteCarry(records);
-      const fresh = buildSnapshots(batch).filter((s) => !snaps.length || s.ts > snaps[snaps.length - 1].ts);
+      const fresh = stream.push(records);
       snaps.push(...fresh);
       decideFrom(start);
       $("slider").max = Math.max(0, snaps.length - 1);

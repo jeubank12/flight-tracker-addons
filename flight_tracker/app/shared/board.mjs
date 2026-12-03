@@ -14,7 +14,7 @@ export const COLORS = {
   cyan: [0, 205, 225], purple: [190, 110, 255], yellow: [255, 225, 60],
 };
 
-const KIND_COLOR = {
+export const KIND_COLOR = {
   [KIND.FLYOVER]: COLORS.red, [KIND.MILITARY]: COLORS.red, [KIND.EMERGENCY]: COLORS.red,
   [KIND.IN_VIEW]: COLORS.green, [KIND.SOON]: COLORS.yellow, [KIND.CONTRAIL]: COLORS.cyan,
   [KIND.SECOND]: COLORS.blue, [KIND.AERO_CLUB]: COLORS.purple, [KIND.NOTABLE]: COLORS.amber,

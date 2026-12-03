@@ -173,8 +173,11 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         return send(res, 200, { day, tuning, sight: v?.sightFtPerMile, snapshots: decisions.length, ...switchStats(decisions), trace: want ? trace : undefined, cards });
       }
       if (p === "/api/tail") {
-        const since = Number(url.searchParams.get("since")) || 0;
-        return send(res, 200, { records: ring.filter((r) => r.ts > since) });
+        // after=N: records delivered after number N (0 = the whole recent
+        // buffer; repeats are harmless to a SnapshotStream).
+        const after = Number(url.searchParams.get("after")) || 0;
+        const items = ring.filter((r) => r.seq > after);
+        return send(res, 200, { records: items.map((r) => r.rec), seq: ring.length ? ring[ring.length - 1].seq : after });
       }
       return send(res, 404, { error: "not found" });
     } catch (e) {

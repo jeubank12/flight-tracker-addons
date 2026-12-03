@@ -1,0 +1,121 @@
+// The ranking rules agreed so far, each pinned by a test, run against a
+// fuzzed observer and window.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { decide, scoreAircraft, KIND, DEFAULT_TUNING } from "../shared/ranker.mjs";
+import { PLACES, travel } from "../shared/geo.mjs";
+import { buildSnapshots } from "../shared/snapshots.mjs";
+import { rng, makeWorld, midMain, plane, timeWhere, SEED } from "./helpers.mjs";
+
+const r = rng(SEED + 11);
+const { home, view } = makeWorld(r);
+const mid = midMain(view);
+const ground = home.elevM * 3.28;
+const day = timeWhere(home, (el) => el > 20);
+const night = timeWhere(home, (el) => el < -12);
+const run = (frames, v = view) => { let d = null; return frames.map((f) => (d = decide(f, v, d))); };
+
+test("a plane that qualifies only every other poll never takes the board", () => {
+  const ds = run(Array.from({ length: 12 }, (_, i) => ({
+    ts: day + i * 10_000, ac: i % 2 ? [] : [plane(home, mid, 5, { alt_baro: Math.round(ground + 3000) })],
+  })));
+  assert.ok(ds.every((d) => !d.chosen), "never shown");
+});
+
+test("a new card needs two qualifying polls in a row", () => {
+  const ac = [plane(home, mid, 5, { alt_baro: Math.round(ground + 3000) })];
+  const ds = run([{ ts: day, ac }, { ts: day + 10_000, ac }]);
+  assert.equal(ds[0].chosen, null);
+  assert.equal(ds[1].chosen?.kind, KIND.IN_VIEW);
+});
+
+test("eyesight: a Cessna counts by day only within about 5 nm, a 737 much farther", () => {
+  const alt = Math.round(ground + 3000);
+  const at = (t, nm, ts = day) => scoreAircraft(plane(home, mid, nm, { t, alt_baro: alt }), view, ts)?.kind;
+  assert.equal(at("C172", 3), KIND.IN_VIEW);
+  assert.notEqual(at("C172", 9), KIND.IN_VIEW);
+  assert.equal(at("B738", 15), KIND.IN_VIEW);
+});
+
+test("after dark, lights count out to the night range whatever the size", () => {
+  const alt = Math.round(ground + 3000);
+  const k = scoreAircraft(plane(home, mid, 15, { t: "C172", alt_baro: alt }), view, night)?.kind;
+  assert.equal(k, KIND.IN_VIEW);
+});
+
+test("gliders get no 'coming into view' prediction", () => {
+  const outside = (view.main[0] - 3 + 360) % 360;
+  const base = { alt_baro: Math.round(ground + 2000), gs: 120, track: (outside + 90) % 360 };
+  const glider = scoreAircraft(plane(home, outside, 2, { ...base, t: "GLIM", category: "B1" }), view, day);
+  const cessna = scoreAircraft(plane(home, outside, 2, { ...base, t: "C172", category: "A1" }), view, day);
+  assert.equal(cessna?.kind, KIND.SOON, "control: a Cessna on the same path is predicted");
+  assert.notEqual(glider?.kind, KIND.SOON);
+});
+
+test("Academy airfield traffic gets no prediction after being seen at KAFF", () => {
+  const outside = (view.main[0] - 4 + 360) % 360;
+  const p = (ts) => ({ ts, ac: [plane(home, outside, 3, { hex: "kaff01", t: "PA18", alt_baro: Math.round(ground + 2500), gs: 90, track: (outside + 90) % 360 })] });
+  const fresh = run([p(day), p(day + 10_000)]).at(-1);
+  const seenAtKaff = { ts: day - 600_000, ac: [{ hex: "kaff01", t: "PA18", alt_baro: PLACES.kaff.elevFt + 500, lat: PLACES.kaff.lat, lon: PLACES.kaff.lon, gs: 60, track: 0 }] };
+  const local = run([seenAtKaff, p(day), p(day + 10_000)]).at(-1);
+  const kind = (d) => d.candidates.find((c) => c.hex === "kaff01")?.kind;
+  assert.equal(kind(fresh), KIND.SOON, "control: never seen at KAFF, so it is predicted");
+  assert.notEqual(kind(local), KIND.SOON, "seen at KAFF: no prediction");
+});
+
+test("a held card gives way to a plane in view after the short wait, not before", () => {
+  const near = (ts) => plane(home, mid, 3, { hex: "near01", alt_baro: Math.round(ground + 3000) });
+  const far = (ts) => plane(home, (mid + 10) % 360, 12, { hex: "far001", alt_baro: Math.round(ground + 5000) });
+  const frames = Array.from({ length: 12 }, (_, i) => ({ ts: day + i * 10_000, ac: i < 6 ? [near(), far()] : [far()] }));
+  const ds = run(frames);
+  assert.equal(ds[5].chosen?.hex, "near01");
+  const switchAt = ds.findIndex((d, i) => i > 5 && d.chosen?.hex === "far001");
+  const waited = (frames[switchAt].ts - frames[5].ts);
+  assert.ok(waited >= DEFAULT_TUNING.heldYieldMs && waited < DEFAULT_TUNING.graceMs, `took over after ${waited / 1000}s`);
+});
+
+test("a predicted arrival never replaces a plane that is actually visible", () => {
+  // Visible but modest: low in the second window, so a predicted arrival into
+  // the main window would win on points.
+  const seen = plane(home, (view.rare[0] + 25) % 360, 5, { hex: "seen01", alt_baro: Math.round(ground + 2500) });
+  const outside = (view.main[1] + 2) % 360;
+  const coming = (i) => plane(home, outside, 4, { hex: "soon01", alt_baro: Math.round(ground + 3000), gs: 200, track: (outside - 90 + 360) % 360, dbFlags: 0 });
+  const ds = run(Array.from({ length: 6 }, (_, i) => ({ ts: day + i * 10_000, ac: i < 3 ? [seen] : [seen, coming(i)] })));
+  const pred = ds.at(-1).candidates.find((c) => c.hex === "soon01");
+  assert.equal(pred?.kind, KIND.SOON, "control: the other plane is a predicted arrival");
+  assert.ok(pred.score > ds.at(-1).candidates.find((c) => c.hex === "seen01").score, "control: and it outscores the visible one");
+  assert.ok(ds.slice(2).every((d) => d.chosen?.hex === "seen01"), "yet the visible plane keeps the board");
+});
+
+test("weather: nothing above the cloud deck or beyond the visibility counts", () => {
+  const t = day;
+  const wx = (ceilingFt, visSm) => ({ ts: t - 60_000, kind: "wx", stations: [{ id: "KTST", obsMs: t - 600_000, elevFt: Math.round(ground), visSm, ceilingFt, cover: "OVC", raw: "" }] });
+  const pt = (ac) => ({ ts: t, kind: "point", ac });
+  // 7 nm out: inside 10 mi visibility, so only the ceiling can exclude it.
+  const high = plane(home, mid, 7, { hex: "high01", alt_baro: Math.round(ground + 9000) });
+  const low = plane(home, mid, 6, { hex: "low001", alt_baro: Math.round(ground + 2500) });
+  const kinds = (recs) => { const [s] = buildSnapshots(recs); const d = decide(s, view, null); return Object.fromEntries(d.candidates.map((c) => [c.hex, c.kind])); };
+  const clear = kinds([pt([high, low])]);
+  assert.equal(clear.high01, KIND.IN_VIEW);
+  const overcast = kinds([wx(5000, 10), pt([high, low])]);
+  assert.equal(overcast.high01, undefined, "above a 5000 ft deck");
+  assert.equal(overcast.low001, KIND.IN_VIEW, "below the deck");
+  const hazy = kinds([wx(null, 3), pt([high, low])]);
+  assert.equal(hazy.high01, undefined, "7 nm is beyond 3 mi visibility");
+  // Stale reports (over 90 minutes) are ignored.
+  const stale = { ...wx(1000, 1), stations: [{ ...wx(1000, 1).stations[0], obsMs: t - 3 * 3600_000 }] };
+  assert.equal(kinds([stale, pt([high, low])]).high01, KIND.IN_VIEW);
+});
+
+test("USAFA flyover: close in and passing over counts; a far track pointed at campus does not", () => {
+  const U = PLACES.usafa;
+  const mil = (brg, nm, track, t = "C17") => {
+    const [lat, lon] = travel(U.lat, U.lon, brg, nm);
+    return { hex: "ae0001", flight: "RCH01", t, dbFlags: 1, alt_baro: 9000, gs: 250, track, lat, lon };
+  };
+  assert.equal(scoreAircraft(mil(180, 6, 0), null)?.kind, KIND.FLYOVER, "inbound from 6 nm");
+  assert.notEqual(scoreAircraft(mil(180, 45, 0), null)?.kind, KIND.FLYOVER, "45 nm out on a line through campus");
+  const fast = { ...mil(180, 12, 0), gs: 420 }; // could reach campus inside the look-ahead
+  assert.notEqual(scoreAircraft(fast, null)?.kind, KIND.FLYOVER, "12 nm out (beyond downtown) even when fast");
+  assert.notEqual(scoreAircraft(mil(180, 2, 0, "SR20"), null)?.kind, KIND.FLYOVER, "Academy trainer");
+});
