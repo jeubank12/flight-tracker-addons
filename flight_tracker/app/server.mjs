@@ -13,6 +13,9 @@ import { localDayBounds, localDayOf, readRecords, utcHourFiles } from "./digest.
 import { lookAngles, windowFor, seeRangeNm } from "./shared/geo.mjs";
 import { decide, scoreAircraft, DEFAULT_TUNING } from "./shared/ranker.mjs";
 import { buildSnapshots, switchStats } from "./shared/snapshots.mjs";
+import { composite, decodeFrame } from "./shared/boardfeed.mjs";
+import { W, H } from "./shared/board.mjs";
+import { encodePng } from "./png.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INGRESS_IPS = new Set(["172.30.32.2", "::ffff:172.30.32.2"]);
@@ -188,4 +191,34 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
   });
   server.listen(port, "0.0.0.0", () => log(`preview panel listening on ${port}`));
   return server;
+}
+
+/**
+ * The physical board's feed, on the local network (port 8098). It serves only
+ * board frames: no recordings, settings or location. Endpoints:
+ *   /board.bin  the current frame for the board (see shared/boardfeed.mjs)
+ *   /board.png  what the board shows right now, enlarged, for checking by eye
+ */
+export function startBoardServer({ port, board, tz, log }) {
+  const srv = http.createServer((req, res) => {
+    const p = (req.url || "/").split("?")[0];
+    const frame = board.frame();
+    if (req.method !== "GET") { res.writeHead(405); return res.end(); }
+    if (p === "/board.bin") {
+      if (!frame) { res.writeHead(503, { "Retry-After": "10" }); return res.end("no frame yet"); }
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-store", "Content-Length": frame.length });
+      return res.end(frame);
+    }
+    if (p === "/board.png") {
+      const rgb = composite(frame ? decodeFrame(frame) : null, Date.now(), tz);
+      const png = encodePng(rgb, W, H, 6);
+      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store", "Content-Length": png.length });
+      return res.end(png);
+    }
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("flight board feed: /board.bin, /board.png\n");
+  });
+  srv.on("error", (e) => log(`board feed: ${e.message}`));
+  srv.listen(port, () => log(`board feed listening on ${port}`));
+  return srv;
 }

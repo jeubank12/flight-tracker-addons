@@ -12,16 +12,17 @@
 // valid gzip, so a crash loses at most one flush interval and never corrupts
 // earlier data. Oldest files are deleted once the total passes retention_mb.
 
+import { createBoardLive } from "./boardlive.mjs";
 import { retryPlan } from "./retry.mjs";
 import { parseMetars, wxState } from "./shared/weather.mjs";
 import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
-import { startServer } from "./server.mjs";
+import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.9.2";
+const VERSION = "0.10.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -558,11 +559,15 @@ export async function main() {
   const RING_MS = 2 * 3_600_000;
   let seq = 0;
   const appendRecord = writer.append.bind(writer);
+  // The physical board's logic runs here continuously (see boardlive.mjs).
+  let view = null;
+  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => ring.map((r) => r.rec) });
   writer.append = (rec) => {
     appendRecord(rec);
     ring.push({ seq: ++seq, rec });
     const cutoff = Date.now() - RING_MS;
     while (ring.length && ring[0].rec.ts < cutoff) ring.shift();
+    try { board.push(rec); } catch (e) { log(`board: ${e.message}`); }
   };
   const stats = {
     version: VERSION,
@@ -627,7 +632,6 @@ export async function main() {
   process.on("SIGINT", () => stop("SIGINT"));
 
   // Daily digests: today every hour, plus yesterday shortly after midnight.
-  let view = null;
   loadHome(log).then(async (home) => {
     const v = buildView(opts, home, log);
     if (v) {
@@ -651,6 +655,7 @@ export async function main() {
     port: Number(process.env.FT_PORT) || 8099, opts, dir, writer, ring,
     getView: () => view, version: VERSION, log,
   });
+  startBoardServer({ port: Number(process.env.FT_BOARD_PORT) || 8098, board, tz: opts.timezone, log });
   let digesting = false;
   async function digests(includeYesterday) {
     if (digesting) return;

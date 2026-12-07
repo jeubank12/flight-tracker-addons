@@ -1,0 +1,182 @@
+// The flight board's side of the feed: decode a frame from the add-on and
+// draw it, redrawing the clock and status line from the board's own clock.
+//
+// Plain C++ with no ESPHome dependency so the same code is compiled by the
+// add-on's tests and checked pixel for pixel against the add-on's renderer
+// (flight_tracker/app/shared/boardfeed.mjs, composite()). Keep them in step.
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <sys/time.h>
+#include <string>
+#include <vector>
+
+#include "ft_font5x7.h"
+
+namespace ftb {
+
+constexpr int W = 128, H = 64;
+constexpr int FOOTER_Y = 57;
+constexpr int64_t STALE_MS = 60000;      // older data: the clock turns red
+constexpr int64_t OFFLINE_MS = 600000;   // older still, or no data: FEED OFFLINE
+constexpr uint8_t RED[3] = {255, 45, 35}, DIM[3] = {110, 104, 96};
+
+enum Kind : uint8_t { CLOCK = 1, STATUS = 2, COUNTDOWN = 3 };
+enum Align : uint8_t { LEFT = 0, CENTER = 1, RIGHT = 2 };
+
+struct Overlay {
+  uint8_t kind = 0, align = 0, scale = 1, r = 0, g = 0, b = 0;
+  int16_t x = 0, y = 0;
+  int64_t to_ms = 0;
+  std::string text;
+};
+
+struct Frame {
+  bool valid = false;
+  uint32_t seq = 0;
+  int64_t frame_ms = 0;
+  std::vector<Overlay> overlays;
+  std::vector<uint8_t> rgb;  // W*H*3
+};
+
+inline uint32_t u32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t) p[3] << 24); }
+inline int64_t u64(const uint8_t *p) { return (int64_t) ((uint64_t) u32(p) | ((uint64_t) u32(p + 4) << 32)); }
+inline int16_t i16(const uint8_t *p) { return (int16_t) (p[0] | (p[1] << 8)); }
+
+/** Decode "FTB1" | u32 seq | u64 frameMs | u8 n | n overlays | RGB. False if malformed. */
+inline bool parse(const uint8_t *p, size_t n, Frame &out) {
+  if (n < 17 || memcmp(p, "FTB1", 4) != 0) return false;
+  Frame f;
+  f.seq = u32(p + 4);
+  f.frame_ms = u64(p + 8);
+  size_t o = 17;
+  for (int i = 0, count = p[16]; i < count; i++) {
+    if (o + 20 > n) return false;
+    Overlay ov;
+    ov.kind = p[o]; ov.align = p[o + 1]; ov.scale = p[o + 2] ? p[o + 2] : 1;
+    ov.r = p[o + 3]; ov.g = p[o + 4]; ov.b = p[o + 5];
+    ov.x = i16(p + o + 6); ov.y = i16(p + o + 8);
+    ov.to_ms = u64(p + o + 10);
+    size_t len = p[o + 18];
+    if (o + 19 + len + 1 > n) return false;
+    ov.text.assign((const char *) p + o + 19, len);
+    f.overlays.push_back(ov);
+    o += 19 + len + 1;
+  }
+  if (o + (size_t) W * H * 3 > n) return false;
+  f.rgb.assign(p + o, p + o + W * H * 3);
+  f.valid = true;
+  out = std::move(f);
+  return true;
+}
+
+// ---- Text, matching board.mjs ----
+inline const uint8_t *glyph(char c) {
+  if (c >= 'a' && c <= 'z') c = c - 'a' + 'A';
+  if (c < 0x20 || c > 0x7e) c = '?';
+  return FONT[c - 0x20];
+}
+inline int text_width(const std::string &s, int scale = 1) { return ((int) s.size() * ADVANCE - 1) * scale; }
+inline std::string fit(const std::string &s, int max_px) {
+  int max = (max_px + 1) / ADVANCE;
+  return (int) s.size() > max ? s.substr(0, max < 0 ? 0 : max) : s;
+}
+/** h:mm, 12-hour, no leading zero (as Intl en-US formats it). */
+inline std::string fmt_clock(int hour24, int minute) {
+  int h = hour24 % 12;
+  if (h == 0) h = 12;
+  char buf[8];
+  snprintf(buf, sizeof buf, "%d:%02d", h, minute);
+  return buf;
+}
+inline std::string countdown_text(int64_t ms) {
+  if (ms <= 0) return "ARRIVING NOW";
+  int64_t s = (ms + 999) / 1000;
+  char buf[24];
+  snprintf(buf, sizeof buf, "IN VIEW IN %d:%02d", (int) (s / 60), (int) (s % 60));
+  return buf;
+}
+
+/** put(x, y, r, g, b) sets one pixel; it is only called for pixels on the board. */
+template<class Put> void text(Put &put, int x, int y, const std::string &s, uint8_t r, uint8_t g, uint8_t b, int scale = 1) {
+  for (char c : s) {
+    const uint8_t *gl = glyph(c);
+    for (int row = 0; row < GLYPH_H; row++)
+      for (int col = 0; col < GLYPH_W; col++)
+        if (gl[row] & (1 << (GLYPH_W - 1 - col)))
+          for (int j = 0; j < scale; j++)
+            for (int i = 0; i < scale; i++) {
+              int px = x + col * scale + i, py = y + row * scale + j;
+              if (px >= 0 && py >= 0 && px < W && py < H) put(px, py, r, g, b);
+            }
+    x += ADVANCE * scale;
+  }
+}
+
+template<class Put> void draw_live(Put &put, const Overlay &ov, int64_t now_ms, int hour, int minute, int footer_clock_w,
+                                   const uint8_t *color) {
+  std::string s;
+  if (ov.kind == CLOCK) s = fmt_clock(hour, minute);
+  else if (ov.kind == COUNTDOWN) s = countdown_text(ov.to_ms - now_ms);
+  else s = ov.text;
+  if (ov.kind != CLOCK) s = fit(s, W - footer_clock_w - 4);
+  int w = text_width(s, ov.scale);
+  // JavaScript's Math.round rounds halves up: floor(v + 0.5).
+  int x = ov.align == CENTER ? (int) floor((W - w) / 2.0 + 0.5) : ov.align == RIGHT ? W - w : ov.x;
+  text(put, x, ov.y, s, color[0], color[1], color[2], ov.scale);
+}
+
+/** The board's own screen when the feed has been silent too long. */
+template<class Put> void offline(Put &put, int hour, int minute) {
+  Overlay clock; clock.kind = CLOCK; clock.align = CENTER; clock.y = 8; clock.scale = 3;
+  draw_live(put, clock, 0, hour, minute, 0, RED);
+  Overlay msg; msg.kind = STATUS; msg.align = CENTER; msg.y = 44; msg.text = "FEED OFFLINE";
+  draw_live(put, msg, 0, hour, minute, 0, DIM);
+}
+
+/**
+ * Draw what the board shows at now_ms (epoch ms) with the local time hour:minute.
+ * frame may be null or invalid (no data yet). Black pixels are not drawn: clear first.
+ */
+template<class Put> void composite(const Frame *frame, int64_t now_ms, int hour, int minute, Put &put) {
+  if (!frame || !frame->valid || now_ms - frame->frame_ms > OFFLINE_MS) {
+    offline(put, hour, minute);
+    return;
+  }
+  const uint8_t *px = frame->rgb.data();
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++, px += 3)
+      if (px[0] | px[1] | px[2]) put(x, y, px[0], px[1], px[2]);
+  bool stale = now_ms - frame->frame_ms > STALE_MS;
+  int fcw = 0;
+  for (const auto &ov : frame->overlays)
+    if (ov.kind == CLOCK && ov.y == FOOTER_Y) fcw = text_width(fmt_clock(hour, minute));
+  for (const auto &ov : frame->overlays) {
+    uint8_t c[3] = {ov.r, ov.g, ov.b};
+    draw_live(put, ov, now_ms, hour, minute, fcw, ov.kind == CLOCK && stale ? RED : c);
+  }
+}
+
+/** The latest good frame, kept between fetches. */
+inline Frame &current_frame() {
+  static Frame f;
+  return f;
+}
+
+/** Take a fetched body; keeps the previous frame if this one is malformed. */
+inline bool accept(const std::string &body) {
+  Frame f;
+  if (!parse((const uint8_t *) body.data(), body.size(), f)) return false;
+  current_frame() = std::move(f);
+  return true;
+}
+
+/** Shown until Wi-Fi and the time are available. */
+template<class Put> void connecting(Put &put) {
+  Overlay msg; msg.kind = STATUS; msg.align = CENTER; msg.y = 28; msg.text = "CONNECTING";
+  draw_live(put, msg, 0, 0, 0, 0, DIM);
+}
+
+}  // namespace ftb

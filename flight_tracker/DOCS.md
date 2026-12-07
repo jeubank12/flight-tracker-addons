@@ -74,3 +74,21 @@ The window section uses the latitude, longitude and elevation configured in
 Home Assistant (Settings → System → General), read at startup through the
 Supervisor API. The coordinates are not stored in this repo, the add-on
 options, the logs or the digests.
+
+## The LED board feed
+
+The add-on runs the board's logic continuously and serves the current frame on
+port **8098** of your Home Assistant host, for the LED board (see the
+`esphome/` folder of this repository):
+
+- `http://<home-assistant-ip>:8098/board.bin`: the frame the board fetches.
+- `http://<home-assistant-ip>:8098/board.png`: what the board shows right
+  now, enlarged; open it in a browser to check.
+
+The port serves only board frames: no recordings, settings or location. To
+turn it off, clear the port under the add-on's Network settings.
+
+The board draws the clock and the status line itself every second from its own
+time, so they keep running between fetches. When the data is more than a
+minute old its clock turns red; after 10 minutes without data it shows its own
+clock and **FEED OFFLINE**.

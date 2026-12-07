@@ -1,5 +1,5 @@
 name: Flight Tracker
-version: "0.9.2"
+version: "0.10.0"
 slug: flight_tracker
 description: Records nearby ADS-B traffic, writes daily digests, and previews the LED flight board in the sidebar.
 url: https://github.com/jeubank12/flight-tracker-addons
@@ -10,6 +10,10 @@ init: false
 boot: auto
 homeassistant_api: true
 ingress: true
+ports:
+  8098/tcp: 8098
+ports_description:
+  8098/tcp: "Flight board feed (frames for the LED board only)"
 ingress_port: 8099
 panel_icon: mdi:airplane
 panel_title: Flight Board

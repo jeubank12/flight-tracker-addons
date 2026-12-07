@@ -22,7 +22,9 @@ export const KIND_COLOR = {
 };
 
 export class Canvas {
-  constructor() { this.px = new Uint8Array(W * H * 3); }
+  /** overlays: pass an array to collect the live parts (clock, status line)
+   *  as drawing instructions instead of drawing them (see liveText). */
+  constructor(overlays = null) { this.px = new Uint8Array(W * H * 3); this.overlays = overlays; }
   set(x, y, c) {
     x |= 0; y |= 0;
     if (x < 0 || y < 0 || x >= W || y >= H) return;
@@ -63,7 +65,43 @@ function fit(s, maxPx) {
   return s.length > max ? s.slice(0, max) : s;
 }
 
-function fmtClock(ts, tz) {
+/**
+ * The live parts of the board: the clock and the status line next to it.
+ * The physical board draws these itself every second from its own clock, so
+ * they never wait for data. Kinds:
+ *   clock     - the time, h:mm (12-hour, no leading zero)
+ *   status    - fixed text, fitted to the room left of the footer clock
+ *   countdown - "IN VIEW IN m:ss" / "ARRIVING NOW" until toMs, fitted the same way
+ * align: "left" (x is the left edge), "center" (centered on the board),
+ * "right" (right edge at the board's right edge).
+ */
+export const FOOTER_Y = 57;
+
+/** Draw (or, when collecting, record) one live element. Returns its width. */
+export function liveText(cv, spec, nowTs, tz) {
+  if (cv.overlays) { cv.overlays.push(spec); return 0; }
+  drawLive(cv, spec, nowTs, tz, null);
+  return 0;
+}
+
+/** Draw one live element at time nowTs. footerClockWidth: width of the footer
+ *  clock (for fitting the status line); computed when not given. */
+export function drawLive(cv, spec, nowTs, tz, footerClockWidth) {
+  const scale = spec.scale || 1;
+  let text;
+  if (spec.kind === "clock") text = fmtClock(nowTs, tz);
+  else if (spec.kind === "countdown") text = countdownText(spec.toMs - nowTs);
+  else text = spec.text;
+  if (spec.kind !== "clock") {
+    const cw = footerClockWidth ?? textWidth(fmtClock(nowTs, tz));
+    text = fit(text, W - cw - 4);
+  }
+  const w = textWidth(text, scale);
+  const x = spec.align === "center" ? Math.round((W - w) / 2) : spec.align === "right" ? W - w : spec.x;
+  cv.text(x, spec.y, text, spec.color, scale);
+}
+
+export function fmtClock(ts, tz) {
   try {
     return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" })
       .format(new Date(ts)).replace(/\s?[AP]M$/i, "");
@@ -245,9 +283,7 @@ export function statusText(c, held, nowTs) {
 }
 
 export function renderIdle(cv, decision, tz, clockTs = null) {
-  const clock = fmtClock(clockTs ?? decision?.ts ?? Date.now(), tz);
-  const x = Math.round((W - textWidth(clock, 3)) / 2);
-  cv.text(x, 8, clock, COLORS.amber, 3);
+  liveText(cv, { kind: "clock", align: "center", y: 8, scale: 3, color: COLORS.amber }, clockTs ?? decision?.ts ?? Date.now(), tz);
   const n = decision?.nearby ?? 0;
   const line = `${n} AIRCRAFT NEARBY`;
   cv.text(Math.round((W - textWidth(line)) / 2), 40, line, COLORS.dim);
@@ -305,11 +341,11 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   }
 
   // Footer: status and clock, separated by a faint rule.
-  const clock = fmtClock(clockTs ?? ts, tz);
-  const cw = textWidth(clock);
-  cv.text(W - cw, 57, clock, COLORS.dim);
-  const status = statusText(c, held, clockTs ?? ts);
-  cv.text(0, 57, fit(status, W - cw - 4), held ? color.map((v) => Math.round(v * 0.6)) : color);
+  const now = clockTs ?? ts;
+  liveText(cv, { kind: "clock", align: "right", y: FOOTER_Y, color: COLORS.dim }, now, tz);
+  const statusColor = held ? color.map((v) => Math.round(v * 0.6)) : color;
+  if (!held && c.countdownTo) liveText(cv, { kind: "countdown", align: "left", x: 0, y: FOOTER_Y, color: statusColor, toMs: c.countdownTo }, now, tz);
+  else liveText(cv, { kind: "status", align: "left", x: 0, y: FOOTER_Y, color: statusColor, text: statusText(c, held, now) }, now, tz);
 }
 
 /** Render a decision to a fresh 128x64 RGB buffer. */
@@ -318,8 +354,8 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
  * clockTs: the time to show on the clock. Live displays pass the real time so
  * the clock never waits on data; replay leaves it out to show the data's time.
  */
-export function render(decision, view, tz = "America/Denver", trail = null, clockTs = null) {
-  const cv = new Canvas();
+export function render(decision, view, tz = "America/Denver", trail = null, clockTs = null, overlays = null) {
+  const cv = new Canvas(overlays);
   if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs);
   else renderIdle(cv, decision, tz, clockTs);
   return cv.px;
