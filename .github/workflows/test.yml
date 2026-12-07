@@ -12,8 +12,8 @@ jobs:
       run:
         working-directory: flight_tracker/app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
       # Each run fuzzes a new random observer; the seed is printed at the top
