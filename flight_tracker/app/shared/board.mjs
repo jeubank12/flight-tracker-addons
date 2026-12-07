@@ -193,12 +193,18 @@ function drawWindowView(cv, x0, y0, S, view, wedge, c, trail, color, held = fals
     // Arrow on the edge: where it will come in (pointing inward), or where it
     // went after leaving the view (dimmer, pointing outward).
     const leaving = !c.entersLook;
-    const p = c.entersLook || c.look;
-    const ex = colOf(p.az), ey = rowOf(p.el);
-    if (leaving && inside(Math.round(ex), Math.round(ey))) {
-      // Still within the picture but no longer visible (behind the skyline,
-      // too far): a dim dot.
-      put(ex, ey, color.map((v) => Math.round(v * 0.5)));
+    // Horizontal position comes from where the aircraft is now, never from the
+    // predicted entry point: the prediction steps 15 s at a time and bends with
+    // turns, so it can land deep inside the window and then drift. Coming in,
+    // the arrow sits on the edge on the aircraft's side, at the height it is
+    // expected to appear.
+    const now = c.look || c.entersLook;
+    const ex = colOf(now.az);
+    const ey = rowOf(leaving ? now.el : c.entersLook.el);
+    if (Math.round(ex) >= x0 && Math.round(ex) < x0 + S) {
+      // Within the window's span but not visible (too far, behind the skyline):
+      // a dim dot where it is now.
+      put(ex, rowOf(now.el), color.map((v) => Math.round(v * 0.5)));
       return;
     }
     if (leaving) color = color.map((v) => Math.round(v * 0.6));

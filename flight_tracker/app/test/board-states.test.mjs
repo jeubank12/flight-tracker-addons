@@ -16,6 +16,11 @@ function countInFrame(buf, color) {
   for (let y = FRAME.y0; y < FRAME.y0 + FRAME.S; y++) for (let x = FRAME.x0; x < FRAME.x0 + FRAME.S; x++) if (same(px(buf, x, y), color)) n++;
   return n;
 }
+function countInColumns(buf, color, xa, xb) {
+  let n = 0;
+  for (let y = FRAME.y0; y < FRAME.y0 + FRAME.S; y++) for (let x = xa; x <= xb; x++) if (same(px(buf, x, y), color)) n++;
+  return n;
+}
 const hasWindowFrame = (buf) => [36, 45, 54].every((y) => same(px(buf, 0, y), COLORS.faint));
 const textRowLit = (buf, y) => { for (let x = 26; x < W; x++) if (px(buf, x, y).some((v) => v > 0)) return true; return false; };
 
@@ -27,12 +32,12 @@ const mid = (view.main[0] + 22.5) % 360;
 function card(kind, state, clockTs = null) {
   const nm = 6, alt = Math.round(home.elevM * 3.28 + 4000);
   const inside = at(home, mid, nm), outside = at(home, (view.main[0] - 25 + 360) % 360, nm);
-  const [lat, lon] = state === "leaving" ? outside : inside;
+  const [lat, lon] = state === "leaving" || state === "entering" ? outside : inside;
   const ac = { hex: "abc123", flight: "TST42", t: "B738", r: "N1TST", alt_baro: alt, gs: 250, track: 90, baro_rate: 0, lat, lon, dbFlags: 1, squawk: "7700" };
   const look = lookAngles(view, lat, lon, alt);
   const c = { hex: ac.hex, ac, kind, score: 700, alt, dCos: 10, look, reasons: [], status: "TEST",
     win: state === "visible" ? "main" : null,
-    entersLook: state === "entering" ? lookAngles(view, outside[0], outside[1], alt) : null };
+    entersLook: state === "entering" ? lookAngles(view, inside[0], inside[1], alt) : null };
   // Trail: a short path ending where the aircraft is now.
   const trail = [0.6, 0.4, 0.2, 0].map((k) => {
     const [la, lo] = at(home, (look.az - 8 * k + 360) % 360, nm);
@@ -61,7 +66,10 @@ for (const kind of KINDS) {
       assert.ok(hasWindowFrame(buf), "window picture drawn");
       const full = countInFrame(buf, color);
       if (state === "visible") assert.ok(full >= 9, `bright marker in the window (${full} px)`);
-      if (state === "entering") assert.ok(full >= 3 && full <= 8, `arrow at the edge (${full} px)`);
+      if (state === "entering") {
+        assert.ok(full >= 3 && full <= 8, `arrow (${full} px)`);
+        assert.equal(countInColumns(buf, color, FRAME.x0 + 3, FRAME.x0 + FRAME.S - 4), 0, "arrow on the edge, not inside the window");
+      }
       if (state === "held" || state === "leaving") assert.equal(full, 0, "no full-brightness marker once the aircraft has left");
     });
   }
@@ -105,4 +113,15 @@ test("a held card never says IN VIEW NOW", async () => {
   assert.equal(statusText({ status: "IN VIEW IN 0:30", countdownTo: ts + 30_000 }, true, ts), "OUT OF VIEW", "a held prediction neither");
   // And the drawn card changes accordingly.
   assert.ok(!Buffer.from(card("in-view", "visible")).equals(Buffer.from(card("in-view", "held"))));
+});
+
+test("a predicted arrival that is already within the window's span shows a dim dot, not an arrow", () => {
+  const nm = 22, alt = Math.round(home.elevM * 3.28 + 4000);
+  const [lat, lon] = at(home, mid, nm);
+  const look = lookAngles(view, lat, lon, alt);
+  const c = { hex: "abc123", ac: { hex: "abc123", flight: "TST9", t: "C172", alt_baro: alt, gs: 100, track: 0, lat, lon },
+    kind: KIND.SOON, score: 500, alt, dCos: 10, look, reasons: [], win: null, entersLook: { ...look, nm: nm - 2 },
+    status: "IN VIEW IN 0:30", countdownTo: ts + 30_000 };
+  const buf = render({ ts, chosen: c }, view, "UTC", null);
+  assert.equal(countInFrame(buf, KIND_COLOR[KIND.SOON]), 0, "no full-brightness arrow inside the window");
 });
