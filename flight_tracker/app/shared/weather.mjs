@@ -48,18 +48,42 @@ export function parseMetars(list) {
  * worst visibility among reports fresher than WX_FRESH_MS. Null if nothing limits.
  */
 export function wxState(stations, ts) {
-  let ceilingMsl = Infinity, ceilingAgl = null, cover = null, visSm = Infinity, from = [];
+  let ceilingMsl = Infinity, ceilingAgl = null, cover = null, ceilingFrom = null, visSm = Infinity, from = [];
+  const used = [];
   for (const s of stations || []) {
     if (ts - s.obsMs > WX_FRESH_MS) continue;
     from.push(s.id);
+    const vis = typeof s.visSm === "number" && s.visSm < VIS_UNLIMITED_SM ? s.visSm : null;
+    used.push({ id: s.id, ageMin: Math.round((ts - s.obsMs) / 60_000), visSm: vis, ceilingFt: s.ceilingFt ?? null, cover: s.cover ?? null, raw: s.raw ?? null });
     if (s.ceilingFt !== null && s.elevFt !== null && s.elevFt + s.ceilingFt < ceilingMsl) {
-      ceilingMsl = s.elevFt + s.ceilingFt; ceilingAgl = s.ceilingFt; cover = s.cover;
+      ceilingMsl = s.elevFt + s.ceilingFt; ceilingAgl = s.ceilingFt; cover = s.cover; ceilingFrom = s.id;
     }
     // Records from before this rule stored "10+" as 10: treat it as unlimited too.
     if (typeof s.visSm === "number" && s.visSm < VIS_UNLIMITED_SM && s.visSm < visSm) visSm = s.visSm;
   }
   if (!from.length) return null;
-  const label = ceilingAgl !== null && ceilingAgl < 12000 ? `${COVER_WORD[cover] || cover} ${ceilingAgl}FT`
-    : visSm < 5 ? `VISIBILITY ${visSm < 1 ? visSm.toFixed(1) : Math.round(visSm)} MI` : null;
-  return { ceilingMsl, visNm: visSm * 0.868976, label, from };
+  const v = visSm < 1 ? visSm.toFixed(1) : String(Math.round(visSm));
+  const hasCeil = ceilingAgl !== null, hasVis = visSm < Infinity;
+  // Shown on the idle board instead of QUIET SKIES whenever anything is filtered.
+  const label = hasCeil && hasVis ? `${cover} ${ceilingAgl} VIS ${v}MI`
+    : hasCeil ? `${COVER_WORD[cover] || cover} ${ceilingAgl}FT`
+    : hasVis ? `VISIBILITY ${v} MI` : null;
+  return {
+    ceilingMsl, visNm: visSm * 0.868976, label, from,
+    ceiling: hasCeil ? { feetAgl: ceilingAgl, cover, station: ceilingFrom } : null,
+    visSm: hasVis ? visSm : null, stations: used,
+  };
+}
+
+/** Plain-language summary of the weather and what it filters, for the preview page. */
+export function wxSummary(w) {
+  if (!w) return "Weather: no report in the last 90 minutes, so nothing is filtered.";
+  const fmt = (n) => Math.round(n).toLocaleString("en-US");
+  const cov = (c) => ({ BKN: "broken", OVC: "overcast", OVX: "sky obscured", VV: "sky obscured" })[c] || c;
+  const st = w.stations.map((s) => `${s.id} (${s.ageMin} min ago): visibility ${s.visSm === null ? "10+ mi" : `${s.visSm} mi`}, ` +
+    (s.ceilingFt === null ? "no ceiling" : `${cov(s.cover)} ${fmt(s.ceilingFt)} ft`)).join(" · ");
+  const f = [];
+  if (w.ceiling) f.push(`anything above ${fmt(w.ceilingMsl)} ft (${cov(w.ceiling.cover)} ${fmt(w.ceiling.feetAgl)} ft at ${w.ceiling.station})`);
+  if (w.visSm !== null) f.push(`anything beyond ${w.visSm} mi`);
+  return `Weather: ${st}. Filtering: ${f.length ? f.join("; ") : "nothing"}.`;
 }

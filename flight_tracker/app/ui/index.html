@@ -51,6 +51,7 @@
   </header>
 
   <div class="frame"><canvas id="led" width="768" height="384"></canvas></div>
+  <p class="note" id="wx">Weather: –</p>
 
   <div class="controls">
     <div class="seg" role="group" aria-label="Mode">
@@ -96,6 +97,7 @@
 <script type="module">
 import { decide, KIND } from "./shared/ranker.mjs";
 import { render, W, H } from "./shared/board.mjs";
+import { wxSummary } from "./shared/weather.mjs";
 import { typeName } from "./shared/names.mjs";
 import { SnapshotStream, trailFor } from "./shared/snapshots.mjs";
 
@@ -247,6 +249,9 @@ function show(i) {
   // Live: the clock shows the real time, redrawn every second (see below),
   // so a slow data source never stops it. Replay shows the data's own time.
   drawBoard();
+  const wxEl = $("wx");
+  wxEl.textContent = wxSummary(d?.wx ?? null);
+  wxEl.title = (d?.wx?.stations || []).map((s) => s.raw).filter(Boolean).join("\n");
   $("slider").value = idx;
   $("time").textContent = fmtTime(snaps[idx].ts);
   drawTimeline();

@@ -35,3 +35,22 @@ test("older recordings that stored '10+' as 10 are treated as unlimited", () => 
   const w = wxState([{ id: "KTST", obsMs: now - 600_000, elevFt: 6000, visSm: 10, ceilingFt: null, cover: null }], now);
   assert.equal(w.visNm, Infinity);
 });
+
+test("the idle label names whatever is being filtered", () => {
+  const now = Date.parse("2026-12-07T15:00:00Z");
+  const st = (visSm, ceilingFt, cover = "BKN") => [{ id: "KTST", obsMs: now - 600_000, elevFt: 6000, visSm, ceilingFt, cover: ceilingFt ? cover : null }];
+  assert.equal(wxState(st(null, null), now).label, null, "clear: QUIET SKIES stays");
+  assert.equal(wxState(st(6, null), now).label, "VISIBILITY 6 MI", "any visibility under 10 mi");
+  assert.equal(wxState(st(null, 15000, "OVC"), now).label, "OVERCAST 15000FT", "any ceiling, however high");
+  assert.equal(wxState(st(3, 4500), now).label, "BKN 4500 VIS 3MI", "both");
+});
+
+test("the preview summary always says what is filtered", async () => {
+  const { wxSummary } = await import("../shared/weather.mjs");
+  const now = Date.parse("2026-12-07T15:00:00Z");
+  assert.match(wxSummary(null), /nothing is filtered/);
+  const clear = wxState([{ id: "KTST", obsMs: now - 600_000, elevFt: 6000, visSm: null, ceilingFt: null, cover: null }], now);
+  assert.match(wxSummary(clear), /KTST \(10 min ago\): visibility 10\+ mi, no ceiling\. Filtering: nothing\./);
+  const hazy = wxState([{ id: "KTST", obsMs: now - 600_000, elevFt: 6000, visSm: 3, ceilingFt: 4500, cover: "BKN" }], now);
+  assert.match(wxSummary(hazy), /Filtering: anything above 10,500 ft \(broken 4,500 ft at KTST\); anything beyond 3 mi\./);
+});
