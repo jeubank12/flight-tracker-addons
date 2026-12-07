@@ -230,6 +230,14 @@ export function countdownText(ms) {
   return `IN VIEW IN ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** The status line: a held card (its aircraft has stopped qualifying) never
+ *  claims to be in view; a predicted arrival counts down to the given time. */
+export function statusText(c, held, nowTs) {
+  if (held) return "OUT OF VIEW";
+  if (c.countdownTo) return countdownText(c.countdownTo - nowTs);
+  return c.status;
+}
+
 export function renderIdle(cv, decision, tz, clockTs = null) {
   const clock = fmtClock(clockTs ?? decision?.ts ?? Date.now(), tz);
   const x = Math.round((W - textWidth(clock, 3)) / 2);
@@ -294,8 +302,8 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const clock = fmtClock(clockTs ?? ts, tz);
   const cw = textWidth(clock);
   cv.text(W - cw, 57, clock, COLORS.dim);
-  const status = c.countdownTo ? countdownText(c.countdownTo - (clockTs ?? ts)) : c.status;
-  cv.text(0, 57, fit(status, W - cw - 4), color);
+  const status = statusText(c, held, clockTs ?? ts);
+  cv.text(0, 57, fit(status, W - cw - 4), held ? color.map((v) => Math.round(v * 0.6)) : color);
 }
 
 /** Render a decision to a fresh 128x64 RGB buffer. */

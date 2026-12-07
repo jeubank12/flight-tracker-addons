@@ -96,3 +96,13 @@ test("the arrival countdown ticks with the clock, not with the polls", async () 
   assert.ok(!frames[0].equals(frames[1]), "0:42 and 0:32 differ");
   assert.ok(frames[1].equals(frames[2]), "same second, same frame");
 });
+
+test("a held card never says IN VIEW NOW", async () => {
+  const { statusText } = await import("../shared/board.mjs");
+  const c = { status: "IN VIEW NOW", countdownTo: null };
+  assert.equal(statusText(c, false, ts), "IN VIEW NOW");
+  assert.equal(statusText(c, true, ts), "OUT OF VIEW");
+  assert.equal(statusText({ status: "IN VIEW IN 0:30", countdownTo: ts + 30_000 }, true, ts), "OUT OF VIEW", "a held prediction neither");
+  // And the drawn card changes accordingly.
+  assert.ok(!Buffer.from(card("in-view", "visible")).equals(Buffer.from(card("in-view", "held"))));
+});

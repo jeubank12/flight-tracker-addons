@@ -54,3 +54,10 @@ test("the preview summary always says what is filtered", async () => {
   const hazy = wxState([{ id: "KTST", obsMs: now - 600_000, elevFt: 6000, visSm: 3, ceilingFt: 4500, cover: "BKN" }], now);
   assert.match(wxSummary(hazy), /Filtering: anything above 10,500 ft \(broken 4,500 ft at KTST\); anything beyond 3 mi\./);
 });
+
+test("an hourly report stays in effect until the next fetch (up to ~95 minutes old)", () => {
+  const now = Date.parse("2026-12-07T19:03:00Z");
+  const st = [{ id: "KTST", obsMs: now - 95 * 60_000, elevFt: 6000, visSm: 3, ceilingFt: 4000, cover: "OVC" }];
+  assert.ok(wxState(st, now), "a 95-minute-old report still applies");
+  assert.equal(wxState([{ ...st[0], obsMs: now - 3 * 3_600_000 }], now), null, "a 3-hour-old one does not");
+});

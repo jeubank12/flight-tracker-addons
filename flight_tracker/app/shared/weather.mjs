@@ -3,7 +3,9 @@
 
 const BLOCKING = new Set(["BKN", "OVC", "OVX", "VV"]); // broken, overcast, sky obscured
 const COVER_WORD = { BKN: "BROKEN", OVC: "OVERCAST", OVX: "OBSCURED", VV: "OBSCURED" };
-export const WX_FRESH_MS = 90 * 60_000; // ignore reports older than this
+// Ignore reports older than this. Airports report hourly and we fetch every
+// 30 minutes, so a current report can be ~95 minutes old just before a fetch.
+export const WX_FRESH_MS = 2 * 3_600_000;
 
 // US METARs report visibility up to 10 statute miles; "10SM" (served as
 // "10+") means 10 or more, i.e. no meaningful limit. Anything reported as
@@ -77,7 +79,7 @@ export function wxState(stations, ts) {
 
 /** Plain-language summary of the weather and what it filters, for the preview page. */
 export function wxSummary(w) {
-  if (!w) return "Weather: no report in the last 90 minutes, so nothing is filtered.";
+  if (!w) return "Weather: no report in the last 2 hours, so nothing is filtered.";
   const fmt = (n) => Math.round(n).toLocaleString("en-US");
   const cov = (c) => ({ BKN: "broken", OVC: "overcast", OVX: "sky obscured", VV: "sky obscured" })[c] || c;
   const st = w.stations.map((s) => `${s.id} (${s.ageMin} min ago): visibility ${s.visSm === null ? "10+ mi" : `${s.visSm} mi`}, ` +

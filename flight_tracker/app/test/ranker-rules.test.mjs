@@ -102,7 +102,7 @@ test("weather: nothing above the cloud deck or beyond the visibility counts", ()
   assert.equal(overcast.low001, KIND.IN_VIEW, "below the deck");
   const hazy = kinds([wx(null, 3), pt([high, low])]);
   assert.equal(hazy.high01, undefined, "7 nm is beyond 3 mi visibility");
-  // Stale reports (over 90 minutes) are ignored.
+  // Stale reports (over 2 hours) are ignored.
   const stale = { ...wx(1000, 1), stations: [{ ...wx(1000, 1).stations[0], obsMs: t - 3 * 3600_000 }] };
   // A clear day ("10+" miles) caps nothing: a plane 15 nm out still counts.
   const far = plane(home, mid, 15, { hex: "far001", alt_baro: Math.round(ground + 9000) });
