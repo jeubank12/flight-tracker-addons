@@ -102,7 +102,7 @@ export function genRecords(r, home, { minutes = 90, flights = 30, t0 = Date.pars
     if ((ts - t0 + wxOffset) % 1_800_000 < 10_000) {
       const ceil = pick(r, [null, null, 3000, 8000, 12000]);
       recs.push({ ts: ts + 4000, kind: "wx", stations: [{ id: "KTST", obsMs: ts - 600_000, elevFt: Math.round(home.elevM * 3.28),
-        visSm: pick(r, [10, 10, 10, 4, 1.5]), ceilingFt: ceil, cover: ceil ? pick(r, ["BKN", "OVC"]) : null, raw: "" }] });
+        visSm: pick(r, [null, null, null, 4, 1.5]), ceilingFt: ceil, cover: ceil ? pick(r, ["BKN", "OVC"]) : null, raw: "" }] });
     }
   }
   return recs.sort((a, b) => a.ts - b.ts);

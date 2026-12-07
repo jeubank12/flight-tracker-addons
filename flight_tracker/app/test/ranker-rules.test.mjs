@@ -97,13 +97,17 @@ test("weather: nothing above the cloud deck or beyond the visibility counts", ()
   const kinds = (recs) => { const [s] = buildSnapshots(recs); const d = decide(s, view, null); return Object.fromEntries(d.candidates.map((c) => [c.hex, c.kind])); };
   const clear = kinds([pt([high, low])]);
   assert.equal(clear.high01, KIND.IN_VIEW);
-  const overcast = kinds([wx(5000, 10), pt([high, low])]);
+  const overcast = kinds([wx(5000, null), pt([high, low])]);
   assert.equal(overcast.high01, undefined, "above a 5000 ft deck");
   assert.equal(overcast.low001, KIND.IN_VIEW, "below the deck");
   const hazy = kinds([wx(null, 3), pt([high, low])]);
   assert.equal(hazy.high01, undefined, "7 nm is beyond 3 mi visibility");
   // Stale reports (over 90 minutes) are ignored.
   const stale = { ...wx(1000, 1), stations: [{ ...wx(1000, 1).stations[0], obsMs: t - 3 * 3600_000 }] };
+  // A clear day ("10+" miles) caps nothing: a plane 15 nm out still counts.
+  const far = plane(home, mid, 15, { hex: "far001", alt_baro: Math.round(ground + 9000) });
+  assert.equal(kinds([wx(null, null), pt([far])]).far001, KIND.IN_VIEW, "15 nm on a clear day");
+  assert.equal(kinds([wx(null, 10), pt([far])]).far001, KIND.IN_VIEW, "older records that stored 10+ as 10");
   assert.equal(kinds([stale, pt([high, low])]).high01, KIND.IN_VIEW);
 });
 

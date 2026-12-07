@@ -5,14 +5,20 @@ const BLOCKING = new Set(["BKN", "OVC", "OVX", "VV"]); // broken, overcast, sky 
 const COVER_WORD = { BKN: "BROKEN", OVC: "OVERCAST", OVX: "OBSCURED", VV: "OBSCURED" };
 export const WX_FRESH_MS = 90 * 60_000; // ignore reports older than this
 
-function parseVisSm(v) {
-  if (typeof v === "number") return v;
+// US METARs report visibility up to 10 statute miles; "10SM" (served as
+// "10+") means 10 or more, i.e. no meaningful limit. Anything reported as
+// "N+" or at least this value counts as unlimited (null).
+export const VIS_UNLIMITED_SM = 10;
+
+export function parseVisSm(v) {
+  if (typeof v === "number") return v >= VIS_UNLIMITED_SM ? null : v;
   if (typeof v !== "string") return null;
-  const s = v.replace("+", "").trim();
+  if (v.includes("+")) return null;
+  const s = v.trim();
   const frac = s.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)$/);
   if (frac) return (Number(frac[1] || 0)) + Number(frac[2]) / Number(frac[3]);
   const n = Number(s);
-  return Number.isFinite(n) ? n : null;
+  return Number.isFinite(n) && n < VIS_UNLIMITED_SM ? n : null;
 }
 
 /** aviationweather.gov /api/data/metar?format=json -> compact station list. */
@@ -49,7 +55,8 @@ export function wxState(stations, ts) {
     if (s.ceilingFt !== null && s.elevFt !== null && s.elevFt + s.ceilingFt < ceilingMsl) {
       ceilingMsl = s.elevFt + s.ceilingFt; ceilingAgl = s.ceilingFt; cover = s.cover;
     }
-    if (typeof s.visSm === "number" && s.visSm < visSm) visSm = s.visSm;
+    // Records from before this rule stored "10+" as 10: treat it as unlimited too.
+    if (typeof s.visSm === "number" && s.visSm < VIS_UNLIMITED_SM && s.visSm < visSm) visSm = s.visSm;
   }
   if (!from.length) return null;
   const label = ceilingAgl !== null && ceilingAgl < 12000 ? `${COVER_WORD[cover] || cover} ${ceilingAgl}FT`
