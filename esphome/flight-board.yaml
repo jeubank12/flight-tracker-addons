@@ -21,7 +21,8 @@ esphome:
 esp32:
   board: esp32-s3-devkitc-1
   variant: esp32s3
-  flash_size: 32MB
+  # The module has 32MB, but ESPHome OTA past 16MB needs experimental IDF features.
+  flash_size: 16MB
   framework:
     type: esp-idf
     sdkconfig_options:
