@@ -21,7 +21,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.8.6";
+const VERSION = "0.8.7";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -365,7 +365,7 @@ async function weatherLoop(opts, writer, stats, signal) {
       writer.append({ ts: Date.now(), kind: "wx", stations });
       const st = wxState(stations, Date.now());
       stats.weather = { at: new Date().toISOString(), stations: stations.map((s) => `${s.id} ${s.raw || ""}`.trim()), limit: st?.label ?? "none" };
-      log(`weather: ${stations.map((s) => `${s.id} ceiling ${s.ceilingFt ?? "none"} vis ${s.visSm ?? "?"}`).join("; ") || "no reports"} -> ${st?.label ?? "no limit"}`);
+      log(`weather: ${stations.map((s) => `${s.id} ceiling ${s.ceilingFt ?? "none"} vis ${s.visSm ?? "10+"}`).join("; ") || "no reports"} -> ${st?.label ?? "no limit"}`);
     } catch (e) {
       stats.weather = { ...(stats.weather || {}), error: `${new Date().toISOString()} ${e.message}` };
       log(`weather: ${e.message}; retrying in 5 min`);

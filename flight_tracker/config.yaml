@@ -1,5 +1,5 @@
 name: Flight Tracker
-version: "0.8.6"
+version: "0.8.7"
 slug: flight_tracker
 description: Records nearby ADS-B traffic, writes daily digests, and previews the LED flight board in the sidebar.
 url: https://github.com/jeubank12/flight-tracker-addons
