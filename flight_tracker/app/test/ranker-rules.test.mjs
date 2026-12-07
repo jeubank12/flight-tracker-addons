@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decide, scoreAircraft, KIND, DEFAULT_TUNING } from "../shared/ranker.mjs";
-import { PLACES, travel } from "../shared/geo.mjs";
+import { PLACES, travel, lookAngles, seeRangeNm } from "../shared/geo.mjs";
 import { buildSnapshots } from "../shared/snapshots.mjs";
 import { rng, makeWorld, midMain, plane, timeWhere, SEED } from "./helpers.mjs";
 
@@ -122,4 +122,50 @@ test("USAFA flyover: close in and passing over counts; a far track pointed at ca
   const fast = { ...mil(180, 12, 0), gs: 420 }; // could reach campus inside the look-ahead
   assert.notEqual(scoreAircraft(fast, null)?.kind, KIND.FLYOVER, "12 nm out (beyond downtown) even when fast");
   assert.notEqual(scoreAircraft(mil(180, 2, 0, "SR20"), null)?.kind, KIND.FLYOVER, "Academy trainer");
+});
+
+test("seen nose- or tail-on, a plane has to be closer to count than seen side-on", () => {
+  const alt = Math.round(ground + 4000);
+  // An E175 (32 ft): about 16 nm side-on, about 10 nm tail-on.
+  const at13 = (track) => scoreAircraft(plane(home, mid, 13, { t: "E75L", alt_baro: alt, track }), view, day)?.kind;
+  assert.equal(at13((mid + 90) % 360), KIND.IN_VIEW, "side-on at 13 nm");
+  assert.notEqual(at13(mid), KIND.IN_VIEW, "flying straight away at 13 nm");
+  assert.notEqual(at13((mid + 180) % 360), KIND.IN_VIEW, "flying straight toward at 13 nm");
+  assert.equal(scoreAircraft(plane(home, mid, 8, { t: "E75L", alt_baro: alt, track: mid }), view, day)?.kind, KIND.IN_VIEW, "tail-on but close");
+});
+
+test("between two otherwise equal planes, the side-on one ranks higher", () => {
+  const alt = Math.round(ground + 4000);
+  const side = scoreAircraft(plane(home, mid, 6, { alt_baro: alt, track: (mid + 90) % 360 }), view, day);
+  const tail = scoreAircraft(plane(home, mid, 6, { alt_baro: alt, track: mid }), view, day);
+  assert.ok(side.score > tail.score, `${side.score} > ${tail.score}`);
+});
+
+test("by day, high traffic counts only high in the sky", () => {
+  // An A321 at FL340, 16 nm out: close enough to see by size, but low in the sky.
+  const p = plane(home, mid, 16, { t: "A21N", alt_baro: 34000 });
+  const look = lookAngles(view, p.lat, p.lon, p.alt_baro);
+  assert.ok(look.el < 20, `control: low in the sky (${look.el.toFixed(1)}°)`);
+  assert.ok(look.nm < seeRangeNm(view, p, day, look), "control: within its eyesight range");
+  assert.ok(![KIND.CONTRAIL, KIND.IN_VIEW].includes(scoreAircraft(p, view, day)?.kind));
+  // The same jet 8 nm out is high overhead and counts.
+  const q = plane(home, mid, 8, { t: "A21N", alt_baro: 34000 });
+  const ql = lookAngles(view, q.lat, q.lon, q.alt_baro);
+  assert.ok(ql.el >= 20 && ql.el <= view.maxEl, `control: ${ql.el.toFixed(1)}° up`);
+  assert.equal(scoreAircraft(q, view, day)?.kind, KIND.CONTRAIL);
+});
+
+test("no contrail pass: high in the sky but too small for the distance does not count", () => {
+  // A business jet at FL340, 10 nm out: well up in the sky, beyond its ~8 nm eyesight range.
+  const p = plane(home, mid, 10, { t: "C25B", category: "A2", alt_baro: 34000 });
+  const look = lookAngles(view, p.lat, p.lon, p.alt_baro);
+  assert.ok(look.el >= 20 && look.el <= view.maxEl, `control: ${look.el.toFixed(1)}° up`);
+  assert.ok(look.nm > seeRangeNm(view, p, day, look), "control: beyond its eyesight range");
+  assert.ok(![KIND.CONTRAIL, KIND.IN_VIEW].includes(scoreAircraft(p, view, day)?.kind));
+});
+
+test("after dark, high traffic is seen by its lights at any height in the window", () => {
+  const p = plane(home, mid, 18, { t: "A21N", alt_baro: 34000 });
+  assert.ok(lookAngles(view, p.lat, p.lon, p.alt_baro).el < 20, "control: low in the sky");
+  assert.equal(scoreAircraft(p, view, night)?.kind, KIND.IN_VIEW);
 });

@@ -133,17 +133,25 @@ export function horizonFromRings(view, rings, siteElevM) {
 }
 
 /** Which window, if any, shows this look angle: "main", "rare" or null. */
+/** How side-on the aircraft is to the observer: 1 when crossing the line of
+ *  sight, 0 when flying straight toward or away. Null without a track. */
+export function profileFactor(ac, look) {
+  if (typeof ac?.track !== "number" || !look) return null;
+  return Math.abs(Math.sin(((ac.track - look.az) * Math.PI) / 180));
+}
+
 /** How far (nm) this aircraft can be seen at this moment: by its lights after
- *  dark, by its size in daylight. */
-export function seeRangeNm(view, ac, ts) {
+ *  dark; by its size in daylight, shrinking to 60% when seen nose- or tail-on. */
+export function seeRangeNm(view, ac, ts, look = null) {
   if (ts && isDark(view?.home, ts)) return view.nightSightNm ?? 20;
-  return sightRangeNm(ac, view?.sightFtPerMile);
+  const p = profileFactor(ac, look);
+  return sightRangeNm(ac, view?.sightFtPerMile) * (p === null ? 0.8 : 0.6 + 0.4 * p);
 }
 
 export function windowFor(view, look, ac = null, altFt = null, ts = null) {
   if (!view || look.el > view.maxEl || look.nm > view.maxNm) return null;
-  // Too small (or, at night, too dim) to pick out at this distance. Contrails
-  // are exempt by day: high traffic is seen by its trail, not its airframe.
+  // Too small (or, at night, too dim) to pick out at this distance. High
+  // traffic gets no pass for contrails: by day it must also be high in the sky.
   if (ac) {
     // Weather: nothing above the cloud deck, nothing beyond the visibility.
     if (view.wx) {
@@ -151,7 +159,8 @@ export function windowFor(view, look, ac = null, altFt = null, ts = null) {
       if (look.nm > view.wx.visNm) return null;
     }
     const dark = ts && isDark(view.home, ts);
-    if ((dark || !(altFt >= HIGH_FT)) && look.nm > seeRangeNm(view, ac, ts)) return null;
+    if (!dark && altFt >= HIGH_FT && look.el < (view.highMinEl ?? 20)) return null;
+    if (look.nm > seeRangeNm(view, ac, ts, look)) return null;
   }
   // A measured skyline wins where it exists; elsewhere use the minimum angle.
   const sky = view.horizon?.[Math.round(look.az) % 360];

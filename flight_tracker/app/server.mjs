@@ -70,7 +70,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         const v = getView();
         return send(res, 200, {
           version, tz: opts.timezone, pollSeconds: opts.poll_seconds,
-          view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, upDeg: v.upDeg, windowTopDeg: v.windowTopDeg, horizon: v.horizon || null },
+          view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, upDeg: v.upDeg, windowTopDeg: v.windowTopDeg, highMinEl: v.highMinEl, horizon: v.horizon || null },
         });
       }
       if (p === "/api/days") return send(res, 200, { days: await listDays() });
@@ -114,7 +114,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
               m.set(band, {
                 t: new Date(rec.ts).toISOString().slice(11, 19), lat: +ac.lat.toFixed(3), lon: +ac.lon.toFixed(3),
                 alt: Math.round(alt), az: +look.az.toFixed(1), el: +look.el.toFixed(2), nm: +look.nm.toFixed(1),
-                sky: typeof sky === "number" ? +sky.toFixed(2) : null, win: windowFor(v, look, ac, alt, rec.ts), seeNm: +seeRangeNm(v, ac, rec.ts).toFixed(1),
+                sky: typeof sky === "number" ? +sky.toFixed(2) : null, win: windowFor(v, look, ac, alt, rec.ts), seeNm: +seeRangeNm(v, ac, rec.ts, look).toFixed(1),
               });
             }
           }

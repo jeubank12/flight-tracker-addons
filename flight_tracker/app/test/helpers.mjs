@@ -54,10 +54,10 @@ export function timeWhere(home, test) {
   throw new Error("no matching time");
 }
 
-/** One aircraft at a bearing/distance from home. */
+/** One aircraft at a bearing/distance from home, side-on unless a track is given. */
 export function plane(home, brg, nm, fields = {}) {
   const [lat, lon] = at(home, brg, nm);
-  return { hex: fields.hex ?? "a1b2c3", flight: "TST123", t: "B738", alt_baro: 9000, gs: 0, track: 0, lat, lon, ...fields };
+  return { hex: fields.hex ?? "a1b2c3", flight: "TST123", t: "B738", alt_baro: 9000, gs: 0, track: (brg + 90) % 360, lat, lon, ...fields };
 }
 
 const TYPES = [["B738", "A3"], ["A321", "A3"], ["CRJ7", "A2"], ["E75L", "A3"], ["C172", "A1"], ["PA18", "A1"],
