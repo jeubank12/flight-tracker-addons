@@ -29,6 +29,9 @@ esp32:
       # ESP32-S3-N32R16: octal flash and octal PSRAM.
       CONFIG_ESPTOOLPY_OCT_FLASH: "y"
       CONFIG_ESPTOOLPY_FLASHMODE_OPI: "y"
+      # Let large buffers (the fetched frame) live in PSRAM; internal RAM is
+      # mostly taken by the panel driver and Wi-Fi.
+      CONFIG_SPIRAM_USE_MALLOC: "y"
 
 external_components:
   - source: github://jeubank12/flight-tracker-addons@main

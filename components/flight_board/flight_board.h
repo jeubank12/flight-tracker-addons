@@ -45,30 +45,37 @@ inline uint32_t u32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16)
 inline int64_t u64(const uint8_t *p) { return (int64_t) ((uint64_t) u32(p) | ((uint64_t) u32(p + 4) << 32)); }
 inline int16_t i16(const uint8_t *p) { return (int16_t) (p[0] | (p[1] << 8)); }
 
-/** Decode "FTB1" | u32 seq | u64 frameMs | u8 n | n overlays | RGB. False if malformed. */
+/** Decode "FTB1" | u32 seq | u64 frameMs | u8 n | n overlays | RGB. False if malformed.
+ *  Checks the whole body before touching `out`, then fills it in place so the
+ *  pixel buffer is allocated once and reused (the board has little internal RAM). */
 inline bool parse(const uint8_t *p, size_t n, Frame &out) {
   if (n < 17 || memcmp(p, "FTB1", 4) != 0) return false;
-  Frame f;
-  f.seq = u32(p + 4);
-  f.frame_ms = u64(p + 8);
+  int count = p[16];
   size_t o = 17;
-  for (int i = 0, count = p[16]; i < count; i++) {
+  for (int i = 0; i < count; i++) {
     if (o + 20 > n) return false;
-    Overlay ov;
+    size_t len = p[o + 18];
+    if (o + 19 + len + 1 > n) return false;
+    o += 19 + len + 1;
+  }
+  if (o + (size_t) W * H * 3 > n) return false;
+  out.seq = u32(p + 4);
+  out.frame_ms = u64(p + 8);
+  out.overlays.resize(count);
+  o = 17;
+  for (int i = 0; i < count; i++) {
+    Overlay &ov = out.overlays[i];
     ov.kind = p[o]; ov.align = p[o + 1]; ov.scale = p[o + 2] ? p[o + 2] : 1;
     ov.r = p[o + 3]; ov.g = p[o + 4]; ov.b = p[o + 5];
     ov.x = i16(p + o + 6); ov.y = i16(p + o + 8);
     ov.to_ms = u64(p + o + 10);
     size_t len = p[o + 18];
-    if (o + 19 + len + 1 > n) return false;
     ov.text.assign((const char *) p + o + 19, len);
-    f.overlays.push_back(ov);
     o += 19 + len + 1;
   }
-  if (o + (size_t) W * H * 3 > n) return false;
-  f.rgb.assign(p + o, p + o + W * H * 3);
-  f.valid = true;
-  out = std::move(f);
+  out.rgb.resize((size_t) W * H * 3);
+  memcpy(out.rgb.data(), p + o, (size_t) W * H * 3);
+  out.valid = true;
   return true;
 }
 
@@ -167,10 +174,7 @@ inline Frame &current_frame() {
 
 /** Take a fetched body; keeps the previous frame if this one is malformed. */
 inline bool accept(const std::string &body) {
-  Frame f;
-  if (!parse((const uint8_t *) body.data(), body.size(), f)) return false;
-  current_frame() = std::move(f);
-  return true;
+  return parse((const uint8_t *) body.data(), body.size(), current_frame());
 }
 
 /** Shown until Wi-Fi and the time are available. */
