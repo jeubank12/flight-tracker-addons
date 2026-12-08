@@ -7,7 +7,7 @@ import { KIND } from "../shared/ranker.mjs";
 import { lookAngles } from "../shared/geo.mjs";
 import { rng, makeWorld, at, SEED } from "./helpers.mjs";
 
-// Layout of the picture area (see drawWindowView / drawCompass in board.mjs).
+// Layout of the picture area (see drawWindowView in board.mjs).
 const FRAME = { x0: 1, y0: 35, S: 21 };
 const px = (buf, x, y) => [buf[(y * W + x) * 3], buf[(y * W + x) * 3 + 1], buf[(y * W + x) * 3 + 2]];
 const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
@@ -58,11 +58,6 @@ for (const kind of KINDS) {
       assert.ok(color, `${kind} has a color`);
       assert.ok(textRowLit(buf, 34), "direction/distance line drawn");
 
-      if (kind === KIND.FLYOVER) {
-        // Flyovers happen outside the windows: compass, never the window picture.
-        assert.ok(!hasWindowFrame(buf), "no window picture");
-        return;
-      }
       assert.ok(hasWindowFrame(buf), "window picture drawn");
       const full = countInFrame(buf, color);
       if (state === "visible") assert.ok(full >= 9, `bright marker in the window (${full} px)`);

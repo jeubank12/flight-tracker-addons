@@ -115,55 +115,6 @@ function fmtAlt(ft) {
   return ft >= 18000 ? `FL${Math.round(ft / 100)}` : `${Math.round(ft / 100) * 100}FT`;
 }
 
-/** Where a point of the sky lands on the dome: center is straight overhead,
- *  the ring is the horizon. A square-root scale spreads out the low sky, where
- *  nearly everything worth seeing is. */
-function domeRadius(el, r) {
-  const e = Math.max(0, Math.min(90, el ?? 0));
-  return r * (1 - Math.sqrt(e / 90));
-}
-
-/** The sky as a dome seen from below, with the window wedge shaded, a marker
- *  where to look, and a tail behind it showing which way the aircraft flies.
- *  view.upDeg rotates it so that bearing points up (default north). */
-function drawCompass(cv, cx, cy, r, view, az, color, track = null, el = null) {
-  const up = Number(view?.upDeg) || 0;
-  // Window wedge(s) as faint spokes.
-  const wedgeRays = (w, c) => {
-    if (!w) return;
-    let [a, b] = w;
-    if (b < a) b += 360;
-    for (let t = a; t <= b; t += 4) {
-      const rr = ((t - up) * Math.PI) / 180;
-      for (let k = 3; k <= r - 1; k++) cv.set(cx + Math.sin(rr) * k, cy - Math.cos(rr) * k, c);
-    }
-  };
-  wedgeRays(view?.rare, [18, 22, 34]);
-  wedgeRays(view?.main, [26, 34, 26]);
-  // Horizon ring and the overhead point.
-  for (let t = 0; t < 360; t += 6) {
-    const rr = (t * Math.PI) / 180;
-    cv.set(cx + Math.sin(rr) * r, cy - Math.cos(rr) * r, COLORS.faint);
-  }
-  cv.set(cx, cy, COLORS.faint);
-  // North tick, wherever north falls on the rotated dome.
-  const nr = (-up * Math.PI) / 180;
-  cv.set(cx + Math.sin(nr) * (r + 2), cy - Math.cos(nr) * (r + 2), COLORS.dim);
-  cv.set(cx + Math.sin(nr) * (r + 1), cy - Math.cos(nr) * (r + 1), COLORS.dim);
-  if (typeof az !== "number") return;
-  const rr = ((az - up) * Math.PI) / 180;
-  const d = Math.min(r - 1, domeRadius(el, r));
-  const tx = cx + Math.sin(rr) * d, ty = cy - Math.cos(rr) * d;
-  // Faint pointer from overhead toward the marker, so direction reads at a glance.
-  cv.line(cx, cy, tx, ty, COLORS.faint);
-  // Heading: a short white tail behind the marker, so the plane "flies" away from it.
-  if (typeof track === "number") {
-    const hr = ((track - up) * Math.PI) / 180;
-    cv.line(tx, ty, tx - Math.sin(hr) * 4, ty + Math.cos(hr) * 4, COLORS.white);
-  }
-  cv.rect(Math.round(tx) - 1, Math.round(ty) - 1, 3, 3, color);
-}
-
 /**
  * The window as a small square picture: left to right is the window's span of
  * bearings, bottom to top is height above the horizon on a curve that gives
@@ -257,16 +208,6 @@ function drawWindowView(cv, x0, y0, S, view, wedge, c, trail, color, held = fals
   }
 }
 
-/** How high to look, in fists held at arm's length (about 10 degrees each). */
-export function heightWords(el) {
-  if (typeof el !== "number") return "";
-  if (el < 2) return "ON HORIZON";
-  if (el < 7) return "HALF FIST UP";
-  if (el >= 60) return "OVERHEAD";
-  const f = Math.round(el / 10);
-  return `${f} FIST${f === 1 ? "" : "S"} UP`;
-}
-
 /** Countdown to a predicted arrival, given milliseconds remaining. */
 export function countdownText(ms) {
   const s = Math.ceil(ms / 1000);
@@ -318,24 +259,18 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const line3 = [op.toUpperCase(), reg].filter(Boolean).join(" ");
   cv.text(0, 26, fit(line3, W), COLORS.dim);
 
-  // Middle: where to look (compass + elevation gauge), then distance and altitude.
+  // Middle: the window picture (where the aircraft is, or the edge it will
+  // come in from), then direction, distance and altitude. Every kind of card
+  // looks the same here; cards held after their aircraft leaves keep it too.
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
-  // Every card gets the window picture except USAFA flyovers, which happen
-  // outside the windows. Cards held after their aircraft leaves keep it too.
   const wedge = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && view?.rare ? view.rare : view?.main;
-  const windowCard = !!(view && wedge && c.kind !== KIND.FLYOVER);
-  if (windowCard) drawWindowView(cv, 1, 35, 21, view, wedge, c, trail, color, held);
-  else drawCompass(cv, 11, 45, 10, view, look?.az, color, ac.track ?? ac.true_heading, look?.el);
+  if (view && wedge) drawWindowView(cv, 1, 35, 21, view, wedge, c, trail, color, held);
   const tx = 25;
   const rate = ac.baro_rate ?? ac.geom_rate;
   const trend = typeof rate === "number" ? (rate > 300 ? "↑" : rate < -300 ? "↓" : "") : "";
-  if (look) {
-    cv.text(tx, 34, fit(windowCard ? `${compassWord(look.az)} ${look.nm.toFixed(1)}NM` : `${compassWord(look.az)} ${heightWords(look.el)}`, W - tx), COLORS.white);
-    cv.text(tx, 42, fit(windowCard ? `${fmtAlt(c.alt)}${trend}` : `${look.nm.toFixed(1)}NM ${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
-  } else {
-    cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, W - tx), COLORS.white);
-    cv.text(tx, 42, fit(`${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
-  }
+  if (look) cv.text(tx, 34, fit(`${compassWord(look.az)} ${look.nm.toFixed(1)}NM`, W - tx), COLORS.white);
+  else cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, W - tx), COLORS.white);
+  cv.text(tx, 42, fit(`${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
   if (typeof ac.gs === "number" && ac.gs >= 1) {
     cv.text(tx, 50, fit(`${Math.round(ac.gs)}KT ${Math.round(ac.gs * 1.15078)}MPH`, W - tx), COLORS.amber);
   }

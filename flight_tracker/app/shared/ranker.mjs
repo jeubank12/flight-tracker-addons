@@ -28,9 +28,9 @@ export const FLYOVER = {
   minGs: 40,          // knots; ignores hovering
   campusElevFt: 7250,
 };
-// The Academy's own trainers (T-53s report as Cirrus SR20s) and gliders work
-// the field all day.
-const ROUTINE_USAFA = new Set(["T53", "SR20", "SR22", "TG16", "TG15", "TG10", "DG50", "DG1T", "ASK2"]);
+// The Academy's own trainers (T-53s report as Cirrus SR20s), gliders and the
+// Twin Otter jump planes work the field all day.
+const ROUTINE_USAFA = new Set(["T53", "SR20", "SR22", "DHC6", "TG16", "TG15", "TG10", "DG50", "DG1T", "ASK2"]);
 
 // Gliders circle and rarely hold a line, so a straight-line look-ahead says
 // nothing about whether they'll come into view: they only count once seen.

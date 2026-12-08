@@ -122,6 +122,7 @@ test("USAFA flyover: close in and passing over counts; a far track pointed at ca
   const fast = { ...mil(180, 12, 0), gs: 420 }; // could reach campus inside the look-ahead
   assert.notEqual(scoreAircraft(fast, null)?.kind, KIND.FLYOVER, "12 nm out (beyond downtown) even when fast");
   assert.notEqual(scoreAircraft(mil(180, 2, 0, "SR20"), null)?.kind, KIND.FLYOVER, "Academy trainer");
+  assert.notEqual(scoreAircraft(mil(180, 2, 0, "DHC6"), null)?.kind, KIND.FLYOVER, "Twin Otter jump plane");
 });
 
 test("seen nose- or tail-on, a plane has to be closer to count than seen side-on", () => {
