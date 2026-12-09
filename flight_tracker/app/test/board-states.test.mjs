@@ -91,6 +91,8 @@ test("the arrival countdown ticks with the clock, not with the polls", async () 
   assert.equal(countdownText(44_200), "IN VIEW IN 0:45", "rounds up: never shows 0:00 early");
   assert.equal(countdownText(61_000), "IN VIEW IN 1:01");
   assert.equal(countdownText(0), "ARRIVING NOW");
+  assert.equal(countdownText(45_000, "CONTRAIL IN"), "CONTRAIL IN 0:45");
+  assert.equal(countdownText(0, "CONTRAIL IN"), "CONTRAIL NOW");
   // A card predicted to arrive in 45 s, drawn 3 s and 13 s after its data.
   const c = { hex: "abc123", ac: { hex: "abc123", flight: "TST1", t: "B738", alt_baro: 9000, gs: 250, track: 0 },
     kind: KIND.SOON, score: 500, alt: 9000, dCos: 10, look: null, reasons: [], win: null, entersLook: null,

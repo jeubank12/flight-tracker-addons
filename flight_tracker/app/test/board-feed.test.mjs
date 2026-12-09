@@ -86,6 +86,10 @@ test("the board's compiled code draws exactly what the add-on's reference does",
       const d = { ...decisions[k], held: false, chosen: { ...decisions[k].chosen, countdownTo: decisions[k].ts + 37_400 } };
       const bin = encodeFrame({ seq: k, ...boardFrame(d, view, tz, trailFor(snaps, k, d.chosen.hex)) });
       for (const dt of [250, 1_400, 9_999, 37_000, 38_000]) cases.push({ bin, now: d.ts + dt, tz, countdown: true });
+      // ...and the same as a contrail countdown, which carries its own label.
+      const dc = { ...d, chosen: { ...d.chosen, countdownLabel: "CONTRAIL IN" } };
+      const binC = encodeFrame({ seq: k, ...boardFrame(dc, view, tz, trailFor(snaps, k, d.chosen.hex)) });
+      for (const dt of [1_400, 38_000]) cases.push({ bin: binC, now: d.ts + dt, tz, countdown: true });
     }
     cases.push({ bin: null, now: decisions[0].ts, tz });
   }

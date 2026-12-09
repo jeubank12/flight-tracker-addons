@@ -56,7 +56,7 @@ export function decodeFrame(buf) {
       color: [b.readUInt8(o + 3), b.readUInt8(o + 4), b.readUInt8(o + 5)], x: b.readInt16LE(o + 6), y: b.readInt16LE(o + 8) };
     const toMs = Number(b.readBigUInt64LE(o + 10));
     if (ov.kind === "countdown") ov.toMs = toMs;
-    if (ov.kind === "status") ov.text = b.toString("latin1", o + 19, o + 19 + len);
+    if (ov.kind === "status" || (ov.kind === "countdown" && len)) ov.text = b.toString("latin1", o + 19, o + 19 + len);
     overlays.push(ov);
     o += 19 + len + 1;
   }

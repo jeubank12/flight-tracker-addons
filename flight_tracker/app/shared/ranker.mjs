@@ -142,7 +142,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   } else if (entersIn !== null) {
     const high = entersLook && alt >= HIGH_FT;
     const s = (high ? 230 : 560) - entersIn * 0.5 + (notable ? 60 : 0);
-    take(s, high ? KIND.CONTRAIL : KIND.SOON, `IN VIEW IN ${Math.floor(entersIn / 60)}:${String(entersIn % 60).padStart(2, "0")}`,
+    take(s, high ? KIND.CONTRAIL : KIND.SOON, `${high ? "CONTRAIL IN" : "IN VIEW IN"} ${Math.floor(entersIn / 60)}:${String(entersIn % 60).padStart(2, "0")}`,
       `enters the window in ${entersIn}s`);
   } else if (win === "rare") {
     take(alt < HIGH_FT ? 240 : 120, KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
@@ -174,10 +174,11 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
     else if (!dark && alt >= HIGH_FT && look.el < (view.highMinEl ?? 20)) reasons.push(`in the window but high traffic only counts ${view.highMinEl ?? 20}° or more up (it is ${look.el.toFixed(1)}°)`);
     else reasons.push(`in the window but too ${dark ? "far for its lights" : "small"} to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
   }
-  // For "IN VIEW IN m:ss" cards, the predicted arrival as a time, so the board
+  // For "IN VIEW IN m:ss" / "CONTRAIL IN m:ss" cards, the predicted arrival as a time, so the board
   // can count down every second instead of in steps of the poll interval.
-  const countdownTo = ts && entersIn !== null && status?.startsWith("IN VIEW IN") ? ts + entersIn * 1000 : null;
-  return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, countdownTo, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
+  const countdownLabel = /^(IN VIEW|CONTRAIL) IN \d/.test(status ?? "") ? status.replace(/ \d+:\d+$/, "") : null;
+  const countdownTo = ts && entersIn !== null && countdownLabel ? ts + entersIn * 1000 : null;
+  return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, countdownTo, countdownLabel, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
 export const DEFAULT_TUNING = {

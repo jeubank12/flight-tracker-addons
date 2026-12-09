@@ -98,12 +98,18 @@ inline std::string fmt_clock(int hour24, int minute) {
   snprintf(buf, sizeof buf, "%d:%02d", h, minute);
   return buf;
 }
-inline std::string countdown_text(int64_t ms) {
-  if (ms <= 0) return "ARRIVING NOW";
+/** label: what is coming ("IN VIEW IN" when empty, "CONTRAIL IN", ...). */
+inline std::string countdown_text(int64_t ms, const std::string &label_in = "") {
+  std::string label = label_in.empty() ? "IN VIEW IN" : label_in;
+  if (ms <= 0) {
+    if (label == "IN VIEW IN") return "ARRIVING NOW";
+    if (label.size() > 3 && label.compare(label.size() - 3, 3, " IN") == 0) label.resize(label.size() - 3);
+    return label + " NOW";
+  }
   int64_t s = (ms + 999) / 1000;
-  char buf[24];
-  snprintf(buf, sizeof buf, "IN VIEW IN %d:%02d", (int) (s / 60), (int) (s % 60));
-  return buf;
+  char buf[16];
+  snprintf(buf, sizeof buf, " %d:%02d", (int) (s / 60), (int) (s % 60));
+  return label + buf;
 }
 
 /** put(x, y, r, g, b) sets one pixel; it is only called for pixels on the board. */
@@ -126,7 +132,7 @@ template<class Put> void draw_live(Put &put, const Overlay &ov, int64_t now_ms, 
                                    const uint8_t *color) {
   std::string s;
   if (ov.kind == CLOCK) s = fmt_clock(hour, minute);
-  else if (ov.kind == COUNTDOWN) s = countdown_text(ov.to_ms - now_ms);
+  else if (ov.kind == COUNTDOWN) s = countdown_text(ov.to_ms - now_ms, ov.text);
   else s = ov.text;
   if (ov.kind != CLOCK) s = fit(s, W - footer_clock_w - 4);
   int w = text_width(s, ov.scale);

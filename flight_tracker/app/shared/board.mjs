@@ -71,7 +71,8 @@ function fit(s, maxPx) {
  * they never wait for data. Kinds:
  *   clock     - the time, h:mm (12-hour, no leading zero)
  *   status    - fixed text, fitted to the room left of the footer clock
- *   countdown - "IN VIEW IN m:ss" / "ARRIVING NOW" until toMs, fitted the same way
+ *   countdown - "<text> m:ss" until toMs (text defaults to "IN VIEW IN"), then
+ *               "ARRIVING NOW" / "<text without IN> NOW", fitted the same way
  * align: "left" (x is the left edge), "center" (centered on the board),
  * "right" (right edge at the board's right edge).
  */
@@ -90,7 +91,7 @@ export function drawLive(cv, spec, nowTs, tz, footerClockWidth) {
   const scale = spec.scale || 1;
   let text;
   if (spec.kind === "clock") text = fmtClock(nowTs, tz);
-  else if (spec.kind === "countdown") text = countdownText(spec.toMs - nowTs);
+  else if (spec.kind === "countdown") text = countdownText(spec.toMs - nowTs, spec.text || undefined);
   else text = spec.text;
   if (spec.kind !== "clock") {
     const cw = footerClockWidth ?? textWidth(fmtClock(nowTs, tz));
@@ -209,17 +210,19 @@ function drawWindowView(cv, x0, y0, S, view, wedge, c, trail, color, held = fals
 }
 
 /** Countdown to a predicted arrival, given milliseconds remaining. */
-export function countdownText(ms) {
+/** label: what is coming ("IN VIEW IN", "CONTRAIL IN"); at zero it becomes
+ *  "ARRIVING NOW" or, for other labels, "<label without IN> NOW". */
+export function countdownText(ms, label = "IN VIEW IN") {
   const s = Math.ceil(ms / 1000);
-  if (s <= 0) return "ARRIVING NOW";
-  return `IN VIEW IN ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  if (s <= 0) return label === "IN VIEW IN" ? "ARRIVING NOW" : label.replace(/ IN$/, "") + " NOW";
+  return `${label} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /** The status line: a held card (its aircraft has stopped qualifying) never
  *  claims to be in view; a predicted arrival counts down to the given time. */
 export function statusText(c, held, nowTs) {
   if (held) return "OUT OF VIEW";
-  if (c.countdownTo) return countdownText(c.countdownTo - nowTs);
+  if (c.countdownTo) return countdownText(c.countdownTo - nowTs, c.countdownLabel);
   return c.status;
 }
 
@@ -279,7 +282,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const now = clockTs ?? ts;
   liveText(cv, { kind: "clock", align: "right", y: FOOTER_Y, color: COLORS.dim }, now, tz);
   const statusColor = held ? color.map((v) => Math.round(v * 0.6)) : color;
-  if (!held && c.countdownTo) liveText(cv, { kind: "countdown", align: "left", x: 0, y: FOOTER_Y, color: statusColor, toMs: c.countdownTo }, now, tz);
+  if (!held && c.countdownTo) liveText(cv, { kind: "countdown", align: "left", x: 0, y: FOOTER_Y, color: statusColor, toMs: c.countdownTo, text: c.countdownLabel }, now, tz);
   else liveText(cv, { kind: "status", align: "left", x: 0, y: FOOTER_Y, color: statusColor, text: statusText(c, held, now) }, now, tz);
 }
 
