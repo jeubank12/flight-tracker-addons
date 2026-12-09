@@ -93,7 +93,9 @@ callsigns: `SWA.png`, `UAL.png`, `AAL.png`, ...) in `logo_dir`
 board's top-right corner, scaled to fit 25x25, and are picked up within a
 minute of being added or changed. Transparent backgrounds work best: on an LED
 panel white is fully lit. Airlines without a file show nothing
-there. The add-on ships no logos; they are your own files.
+there. The add-on ships no logos; they are your own files. Without a logo the corner
+shows a generic silhouette of the aircraft's class (single, twin, business
+jet, airliner, fighter, helicopter, ...), from its type code or ADS-B category.
 
 ## Home location
 

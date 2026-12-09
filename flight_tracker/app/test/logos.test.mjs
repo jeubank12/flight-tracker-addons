@@ -58,7 +58,26 @@ test("an airline's logo goes in the top-right corner; text stays clear of it", (
   const row = (b, y0, y1) => Buffer.from(b.subarray(y0 * W * 3, (y1 + 1) * W * 3));
   assert.ok(row(buf, 44, 50).equals(row(plain, 44, 50)), "speed line unchanged: knots and mph");
   const none = render(card("SWA1316"), null, "UTC");
-  assert.equal(lit(none, W - 24, W - 1, 13, 23), 0, "without a logo file: nothing there");
-  const ga = render(card("N123AB"), null, "UTC");
-  assert.equal(lit(ga, W - 24, W - 1, 13, 23), 0, "no airline: no badge");
+  assert.ok(lit(none, W - MARGIN - 25, W - MARGIN - 1, 16, 40) > 20, "without a logo file: the aircraft's silhouette");
+  const unknown = render({ ...card("SWA1316"), chosen: { ...card("SWA1316").chosen, ac: { ...card("SWA1316").chosen.ac, t: "ZZZZ" } } }, null, "UTC");
+  assert.equal(lit(unknown, W - MARGIN - 25, W - MARGIN - 1, 16, 27), 0, "unknown type and category: nothing");
+});
+
+test("silhouette classes from type codes, then the ADS-B category", async () => {
+  const { classOf, SHAPES, SIL } = await import("../shared/silhouettes.mjs");
+  for (const [rows] of Object.values(SHAPES).map((r) => [r])) {
+    assert.equal(rows.length, SIL); for (const r of rows) assert.equal(r.length, SIL);
+  }
+  assert.equal(classOf({ t: "C172" }), "highwing");
+  assert.equal(classOf({ t: "SR22" }), "lowwing");
+  assert.equal(classOf({ t: "B738" }), "narrow");
+  assert.equal(classOf({ t: "E75L" }), "regional");
+  assert.equal(classOf({ t: "B763" }), "wide");
+  assert.equal(classOf({ t: "K35R" }), "quad");
+  assert.equal(classOf({ t: "F16" }), "fighter");
+  assert.equal(classOf({ t: "C17" }), "miltransport");
+  assert.equal(classOf({ t: "UH60" }), "heli");
+  assert.equal(classOf({ t: "ZZZZ", category: "A6" }), "fighter", "unknown fighter by category");
+  assert.equal(classOf({ t: "ZZZZ", category: "A5", dbFlags: 1 }), "miltransport");
+  assert.equal(classOf({ t: "ZZZZ" }), null);
 });

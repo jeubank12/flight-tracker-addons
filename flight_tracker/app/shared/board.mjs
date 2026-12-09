@@ -6,6 +6,8 @@ import { compassWord, lookAngles } from "./geo.mjs";
 import { typeName } from "./names.mjs";
 import { routeCallsign, routeText } from "./routes.mjs";
 import { drawImage } from "./logo.mjs";
+import { classOf, drawSilhouette } from "./silhouettes.mjs";
+const SILHOUETTE_COLOR = [175, 175, 170];
 import { KIND } from "./ranker.mjs";
 
 export const W = 128, H = 64;
@@ -269,8 +271,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   if (textWidth(callsign, 2) <= room) cv.text(L, MARGIN, callsign, COLORS.white, 2);
   else cv.text(L, MARGIN + 3, fit(callsign, room), COLORS.white, 1);
 
-  // Airline logo below the tag: the user's own image files (see logos.mjs).
-  // No file, nothing drawn. Beside a second-window picture on the right it
+  // Airline logo below the tag: the user's own image files (see logos.mjs). Beside a second-window picture on the right it
   // moves left of the picture.
   const airline = routeCallsign(ac.flight)?.slice(0, 3) ?? null;
   const logo = airline ? logos?.get(airline) : null;
@@ -280,10 +281,11 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const PX = onRight ? R - S : L + 1;          // its left column (its frame is one outside)
   const LOGO = { w: 25, h: 25, y: onRight ? PY : 16, x: onRight ? PX - 3 - 25 : R - 24 };
   let rightEdge = R + 1; // text on rows beside the logo stays left of this
-  if (logo) {
-    drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
-    rightEdge = LOGO.x - 2;
-  }
+  // No logo: a generic silhouette of the aircraft's class instead (silhouettes.mjs).
+  const shape = logo ? null : classOf(ac);
+  if (logo) drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
+  else if (shape) drawSilhouette(cv, shape, LOGO.x, LOGO.y, LOGO.w, LOGO.h, SILHOUETTE_COLOR);
+  if (logo || shape) rightEdge = LOGO.x - 2;
 
   // Row 2: type, then the route when it's known and fits where the aircraft
   // actually is (see routes.mjs).
