@@ -81,3 +81,15 @@ test("silhouette classes from type codes, then the ADS-B category", async () => 
   assert.equal(classOf({ t: "ZZZZ", category: "A5", dbFlags: 1 }), "miltransport");
   assert.equal(classOf({ t: "ZZZZ" }), null);
 });
+
+test("logo files: empty margins trimmed, dark colours lifted", async () => {
+  const { trim, brighten } = await import("../logos.mjs");
+  const w = 10, h = 6, rgba = new Uint8Array(w * h * 4);
+  for (let y = 2; y < 4; y++) for (let x = 3; x < 8; x++) rgba.set([0, 40, 80, 255], (y * w + x) * 4);
+  const t = trim({ w, h, rgba });
+  assert.deepEqual([t.w, t.h], [5, 2]);
+  const b = brighten(t);
+  assert.deepEqual([...b.rgba.subarray(0, 4)], [0, 100, 200, 255], "navy becomes a visible blue, same hue");
+  const bright = { w: 1, h: 1, rgba: new Uint8Array([250, 10, 10, 255]) };
+  assert.equal(brighten(bright), bright, "already bright: untouched");
+});
