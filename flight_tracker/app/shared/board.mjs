@@ -235,6 +235,12 @@ export function renderIdle(cv, decision, tz, clockTs = null) {
   cv.text(Math.round((W - textWidth(quiet)) / 2), 52, quiet, COLORS.faint);
 }
 
+/** True when the second window lies clockwise (to the right, facing out) of the main one. */
+function secondIsRight(view) {
+  const mid = ([a, b]) => (a + (((b - a) + 360) % 360) / 2) % 360;
+  return ((mid(view.rare) - mid(view.main) + 540) % 360) - 180 > 0;
+}
+
 export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null) {
   const ac = c.ac;
   const color = KIND_COLOR[c.kind] || COLORS.white;
@@ -266,16 +272,21 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   // come in from), then direction, distance and altitude. Every kind of card
   // looks the same here; cards held after their aircraft leaves keep it too.
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
-  const wedge = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && view?.rare ? view.rare : view?.main;
-  if (view && wedge) drawWindowView(cv, 1, 35, 21, view, wedge, c, trail, color, held);
-  const tx = 25;
+  // The second window's picture sits on the side of the board where that
+  // window is (right of the main one, usually), so it can't be mistaken for it.
+  const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
+  const wedge = second ? view.rare : view?.main;
+  const onRight = second && secondIsRight(view);
+  if (view && wedge) drawWindowView(cv, onRight ? W - 22 : 1, 35, 21, view, wedge, c, trail, color, held);
+  const tx = onRight ? 0 : 25;
+  const tw = onRight ? W - 24 : W - tx; // room for the text lines
   const rate = ac.baro_rate ?? ac.geom_rate;
   const trend = typeof rate === "number" ? (rate > 300 ? "↑" : rate < -300 ? "↓" : "") : "";
-  if (look) cv.text(tx, 34, fit(`${compassWord(look.az)} ${look.nm.toFixed(1)}NM`, W - tx), COLORS.white);
-  else cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, W - tx), COLORS.white);
-  cv.text(tx, 42, fit(`${fmtAlt(c.alt)}${trend}`, W - tx), COLORS.white);
+  if (look) cv.text(tx, 34, fit(`${compassWord(look.az)} ${look.nm.toFixed(1)}NM`, tw), COLORS.white);
+  else cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, tw), COLORS.white);
+  cv.text(tx, 42, fit(`${fmtAlt(c.alt)}${trend}`, tw), COLORS.white);
   if (typeof ac.gs === "number" && ac.gs >= 1) {
-    cv.text(tx, 50, fit(`${Math.round(ac.gs)}KT ${Math.round(ac.gs * 1.15078)}MPH`, W - tx), COLORS.amber);
+    cv.text(tx, 50, fit(`${Math.round(ac.gs)}KT ${Math.round(ac.gs * 1.15078)}MPH`, tw), COLORS.amber);
   }
 
   // Footer: status and clock, separated by a faint rule.

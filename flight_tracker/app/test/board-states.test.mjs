@@ -11,9 +11,9 @@ import { rng, makeWorld, at, SEED } from "./helpers.mjs";
 const FRAME = { x0: 1, y0: 35, S: 21 };
 const px = (buf, x, y) => [buf[(y * W + x) * 3], buf[(y * W + x) * 3 + 1], buf[(y * W + x) * 3 + 2]];
 const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
-function countInFrame(buf, color) {
+function countInFrame(buf, color, F = FRAME) {
   let n = 0;
-  for (let y = FRAME.y0; y < FRAME.y0 + FRAME.S; y++) for (let x = FRAME.x0; x < FRAME.x0 + FRAME.S; x++) if (same(px(buf, x, y), color)) n++;
+  for (let y = F.y0; y < F.y0 + F.S; y++) for (let x = F.x0; x < F.x0 + F.S; x++) if (same(px(buf, x, y), color)) n++;
   return n;
 }
 function countInColumns(buf, color, xa, xb) {
@@ -21,7 +21,7 @@ function countInColumns(buf, color, xa, xb) {
   for (let y = FRAME.y0; y < FRAME.y0 + FRAME.S; y++) for (let x = xa; x <= xb; x++) if (same(px(buf, x, y), color)) n++;
   return n;
 }
-const hasWindowFrame = (buf) => [36, 45, 54].every((y) => same(px(buf, 0, y), COLORS.faint));
+const hasWindowFrame = (buf, F = FRAME) => [36, 45, 54].every((y) => same(px(buf, F.x0 - 1, y), COLORS.faint));
 const textRowLit = (buf, y) => { for (let x = 26; x < W; x++) if (px(buf, x, y).some((v) => v > 0)) return true; return false; };
 
 const r = rng(SEED + 3);
@@ -58,7 +58,11 @@ for (const kind of KINDS) {
       assert.ok(color, `${kind} has a color`);
       assert.ok(textRowLit(buf, 34), "direction/distance line drawn");
 
-      assert.ok(hasWindowFrame(buf), "window picture drawn");
+      // A second-window card whose aircraft isn't in the main window shows the
+      // second window, drawn on its side of the board (right, in these worlds).
+      const F = kind === KIND.SECOND && state !== "visible" ? { ...FRAME, x0: W - 22 } : FRAME;
+      assert.ok(hasWindowFrame(buf, F), "window picture drawn");
+      if (F !== FRAME) return; // the test aircraft is placed for the main window
       const full = countInFrame(buf, color);
       if (state === "visible") assert.ok(full >= 9, `bright marker in the window (${full} px)`);
       if (state === "entering") {
@@ -69,6 +73,23 @@ for (const kind of KINDS) {
     });
   }
 }
+
+test("a second-window card puts its picture on that window's side", () => {
+  const right = { ...view, rare: [(view.main[1] + 10) % 360, (view.main[1] + 50) % 360] };
+  const left = { ...view, rare: [(view.main[0] + 310) % 360, (view.main[0] + 350) % 360] };
+  const draw = (v) => {
+    const brg = ((v.rare[0] + 20) % 360);
+    const [lat, lon] = at(home, brg, 6);
+    const alt = Math.round(home.elevM * 3.28 + 4000);
+    const ac = { hex: "abc123", flight: "TST42", t: "B738", alt_baro: alt, gs: 250, track: 90, lat, lon };
+    const c = { hex: ac.hex, ac, kind: KIND.SECOND, score: 300, alt, dCos: 10, look: lookAngles(v, lat, lon, alt), win: "rare", reasons: [], status: "SECOND WINDOW" };
+    return render({ ts, chosen: c, held: false }, v, "UTC");
+  };
+  const frameAt = (buf, x) => [36, 45, 54].every((y) => same(px(buf, x, y), COLORS.faint));
+  const r1 = draw(right), l1 = draw(left);
+  assert.ok(frameAt(r1, W - 23) && !frameAt(r1, 0), "right of the main window: picture on the right");
+  assert.ok(frameAt(l1, 0) && !frameAt(l1, W - 23), "left of the main window: picture on the left");
+});
 
 test("idle screen shows the weather limit instead of QUIET SKIES", () => {
   const withWx = render({ ts, chosen: null, nearby: 3, wx: { label: "OVERCAST 4000FT" } }, view, "UTC");
