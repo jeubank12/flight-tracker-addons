@@ -278,8 +278,8 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const logo = airline ? logos?.get(airline) : null;
   const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
   const onRight = second && secondIsRight(view);
-  const LOGO = { x: W - 40, y: 14, w: 40, h: onRight ? 20 : 40 };
-  let rightEdge = W; // text on rows 17-50 stays left of this
+  const LOGO = { x: W - 25, y: 12, w: 25, h: onRight ? 21 : 25 };
+  let rightEdge = W; // text on the rows beside the logo (17-34) stays left of this
   if (logo) {
     drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
     rightEdge = LOGO.x - 2;
@@ -308,11 +308,12 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const wedge = second ? view.rare : view?.main;
   if (view && wedge) drawWindowView(cv, onRight ? W - 22 : 1, 35, 21, view, wedge, c, trail, color, held);
   const tx = onRight ? 0 : 25;
-  const tw = Math.min(onRight ? W - 24 : W - tx, logo && !onRight ? rightEdge - tx : Infinity); // room for the text lines
+  const tw = onRight ? W - 24 : W - tx; // room for the text lines
+  const tw34 = Math.min(tw, rightEdge - tx); // the first one sits beside the logo
   const rate = ac.baro_rate ?? ac.geom_rate;
   const trend = typeof rate === "number" ? (rate > 300 ? "↑" : rate < -300 ? "↓" : "") : "";
-  if (look) cv.text(tx, 34, fit(`${compassWord(look.az)} ${look.nm.toFixed(1)}NM`, tw), COLORS.white);
-  else cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, tw), COLORS.white);
+  if (look) cv.text(tx, 34, fit(`${compassWord(look.az)} ${look.nm.toFixed(1)}NM`, tw34), COLORS.white);
+  else cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, tw34), COLORS.white);
   cv.text(tx, 42, fit(`${fmtAlt(c.alt)}${trend}`, tw), COLORS.white);
   if (typeof ac.gs === "number" && ac.gs >= 1) {
     const kt = `${Math.round(ac.gs)}KT`, mph = `${Math.round(ac.gs * 1.15078)}MPH`;

@@ -49,11 +49,14 @@ const card = (flight) => ({ ts, held: false, chosen: { hex: "a", kind: "in-view"
 const lit = (buf, x0, x1, y0, y1) => { let n = 0; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (buf[(y * W + x) * 3] || buf[(y * W + x) * 3 + 1] || buf[(y * W + x) * 3 + 2]) n++; return n; };
 
 test("an airline's logo goes in the top-right corner; text stays clear of it", () => {
-  const red = { w: 40, h: 40, rgba: new Uint8Array(40 * 40 * 4).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 255 : 0)) };
+  const red = { w: 25, h: 25, rgba: new Uint8Array(25 * 25 * 4).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 255 : 0)) };
   const buf = render(card("SWA1316"), null, "UTC", null, null, null, new Map([["SWA", red]]));
   let red40 = 0;
-  for (let y = 14; y < 54; y++) for (let x = W - 40; x < W; x++) if (buf[(y * W + x) * 3] === 255 && !buf[(y * W + x) * 3 + 1]) red40++;
-  assert.equal(red40, 1600, "the whole 40x40 logo drawn");
+  for (let y = 12; y < 37; y++) for (let x = W - 25; x < W; x++) if (buf[(y * W + x) * 3] === 255 && !buf[(y * W + x) * 3 + 1]) red40++;
+  assert.equal(red40, 625, "the whole 25x25 logo drawn");
+  const plain = render(card("N123AB"), null, "UTC");
+  const row = (b, y0, y1) => Buffer.from(b.subarray(y0 * W * 3, (y1 + 1) * W * 3));
+  assert.ok(row(buf, 50, 56).equals(row(plain, 50, 56)), "speed line unchanged: knots and mph");
   const none = render(card("SWA1316"), null, "UTC");
   assert.ok(lit(none, W - 24, W - 1, 13, 23) > 0, "without a logo file: the code badge instead");
   const ga = render(card("N123AB"), null, "UTC");
