@@ -58,7 +58,7 @@ test("an airline's logo goes in the top-right corner; text stays clear of it", (
   const row = (b, y0, y1) => Buffer.from(b.subarray(y0 * W * 3, (y1 + 1) * W * 3));
   assert.ok(row(buf, 50, 56).equals(row(plain, 50, 56)), "speed line unchanged: knots and mph");
   const none = render(card("SWA1316"), null, "UTC");
-  assert.ok(lit(none, W - 24, W - 1, 13, 23) > 0, "without a logo file: the code badge instead");
+  assert.equal(lit(none, W - 24, W - 1, 13, 23), 0, "without a logo file: nothing there");
   const ga = render(card("N123AB"), null, "UTC");
   assert.equal(lit(ga, W - 24, W - 1, 13, 23), 0, "no airline: no badge");
 });

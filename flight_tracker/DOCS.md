@@ -90,8 +90,8 @@ callsigns: `SWA.png`, `UAL.png`, `AAL.png`, ...) in `logo_dir`
 (default `/share/flight_tracker/logos`, created on start). They show in the
 board's top-right corner, scaled to fit 25x25, and are picked up within a
 minute of being added or changed. Transparent backgrounds work best: on an LED
-panel white is fully lit. Airlines without a file get a small badge with their
-code instead. The add-on ships no logos; they are your own files.
+panel white is fully lit. Airlines without a file show nothing
+there. The add-on ships no logos; they are your own files.
 
 ## Home location
 

@@ -243,14 +243,6 @@ function secondIsRight(view) {
   return ((mid(view.rare) - mid(view.main) + 540) % 360) - 180 > 0;
 }
 
-/** Airline badge colour: steady per airline, bright enough to read. */
-function badgeColor(code) {
-  let h = 0;
-  for (const ch of code) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  const f = (n) => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)) * 0.75)); };
-  return [f(5), f(3), f(1)];
-}
-
 export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null) {
   const ac = c.ac;
   const color = KIND_COLOR[c.kind] || COLORS.white;
@@ -272,8 +264,8 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   else cv.text(0, 3, fit(callsign, room), COLORS.white, 1);
 
   // Rows 2-3: type and operator / registration.
-  // Airline logo (or, without one, a small badge with its code) in the top
-  // right corner, below the tag. Logos are the user's own image files.
+  // Airline logo in the top right corner, below the tag: the user's own image
+  // files (see logos.mjs). No file, nothing drawn.
   const airline = routeCallsign(ac.flight)?.slice(0, 3) ?? null;
   const logo = airline ? logos?.get(airline) : null;
   const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
@@ -283,15 +275,9 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   if (logo) {
     drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
     rightEdge = LOGO.x - 2;
-  } else if (airline) {
-    const bw = textWidth(airline) + 6, bx = W - bw, bc = badgeColor(airline);
-    cv.line(bx, 13, W - 1, 13, bc); cv.line(bx, 23, W - 1, 23, bc);
-    cv.line(bx, 13, bx, 23, bc); cv.line(W - 1, 13, W - 1, 23, bc);
-    cv.text(bx + 3, 15, airline, bc);
   }
-  const badgeEdge = !logo && airline ? W - (textWidth(airline) + 6) - 2 : rightEdge;
 
-  cv.text(0, 17, fit(typeName(ac.t).toUpperCase(), badgeEdge), COLORS.amber);
+  cv.text(0, 17, fit(typeName(ac.t).toUpperCase(), rightEdge), COLORS.amber);
   // Row 3: where the flight is going, when its route is known and fits where
   // it actually is (see routes.mjs). Otherwise left empty.
   const cs = routeCallsign(ac.flight);
