@@ -48,6 +48,9 @@ logger:
 api:
   encryption:
     key: !secret flight_board_api_key
+  # ESPHome reboots a device that no Home Assistant has connected to for 15
+  # minutes. The board runs fine on its own (it only needs the feed), so don't.
+  reboot_timeout: 0s
 
 ota:
   - platform: esphome
