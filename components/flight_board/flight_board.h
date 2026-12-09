@@ -134,10 +134,10 @@ template<class Put> void draw_live(Put &put, const Overlay &ov, int64_t now_ms, 
   if (ov.kind == CLOCK) s = fmt_clock(hour, minute);
   else if (ov.kind == COUNTDOWN) s = countdown_text(ov.to_ms - now_ms, ov.text);
   else s = ov.text;
-  if (ov.kind != CLOCK) s = fit(s, W - footer_clock_w - 4);
+  if (ov.kind != CLOCK) s = fit(s, W - footer_clock_w - 4 - 2 * ov.x);
   int w = text_width(s, ov.scale);
   // JavaScript's Math.round rounds halves up: floor(v + 0.5).
-  int x = ov.align == CENTER ? (int) floor((W - w) / 2.0 + 0.5) : ov.align == RIGHT ? W - w : ov.x;
+  int x = ov.align == CENTER ? (int) floor((W - w) / 2.0 + 0.5) : ov.align == RIGHT ? W - w - ov.x : ov.x;
   text(put, x, ov.y, s, color[0], color[1], color[2], ov.scale);
 }
 

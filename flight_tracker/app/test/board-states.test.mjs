@@ -2,13 +2,13 @@
 // through the same render() the board uses, with a fuzzed observer.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { render, COLORS, KIND_COLOR, W } from "../shared/board.mjs";
+import { render, COLORS, KIND_COLOR, W, H, MARGIN } from "../shared/board.mjs";
 import { KIND } from "../shared/ranker.mjs";
 import { lookAngles } from "../shared/geo.mjs";
 import { rng, makeWorld, at, SEED } from "./helpers.mjs";
 
 // Layout of the picture area (see drawWindowView in board.mjs).
-const FRAME = { x0: 1, y0: 35, S: 21 };
+const FRAME = { x0: MARGIN + 1, y0: 28, S: 21 };
 const px = (buf, x, y) => [buf[(y * W + x) * 3], buf[(y * W + x) * 3 + 1], buf[(y * W + x) * 3 + 2]];
 const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 function countInFrame(buf, color, F = FRAME) {
@@ -21,7 +21,7 @@ function countInColumns(buf, color, xa, xb) {
   for (let y = FRAME.y0; y < FRAME.y0 + FRAME.S; y++) for (let x = xa; x <= xb; x++) if (same(px(buf, x, y), color)) n++;
   return n;
 }
-const hasWindowFrame = (buf, F = FRAME) => [36, 45, 54].every((y) => same(px(buf, F.x0 - 1, y), COLORS.faint));
+const hasWindowFrame = (buf, F = FRAME) => [F.y0 + 1, F.y0 + 10, F.y0 + 19].every((y) => same(px(buf, F.x0 - 1, y), COLORS.faint));
 const textRowLit = (buf, y) => { for (let x = 26; x < W; x++) if (px(buf, x, y).some((v) => v > 0)) return true; return false; };
 
 const r = rng(SEED + 3);
@@ -56,11 +56,11 @@ for (const kind of KINDS) {
       const buf = card(kind, state);
       const color = KIND_COLOR[kind];
       assert.ok(color, `${kind} has a color`);
-      assert.ok(textRowLit(buf, 34), "direction/distance line drawn");
+      assert.ok(textRowLit(buf, FRAME.y0), "direction/distance line drawn");
 
       // A second-window card whose aircraft isn't in the main window shows the
       // second window, drawn on its side of the board (right, in these worlds).
-      const F = kind === KIND.SECOND && state !== "visible" ? { ...FRAME, x0: W - 22 } : FRAME;
+      const F = kind === KIND.SECOND && state !== "visible" ? { ...FRAME, x0: W - 1 - MARGIN - 21 } : FRAME;
       assert.ok(hasWindowFrame(buf, F), "window picture drawn");
       if (F !== FRAME) return; // the test aircraft is placed for the main window
       const full = countInFrame(buf, color);
@@ -85,10 +85,21 @@ test("a second-window card puts its picture on that window's side", () => {
     const c = { hex: ac.hex, ac, kind: KIND.SECOND, score: 300, alt, dCos: 10, look: lookAngles(v, lat, lon, alt), win: "rare", reasons: [], status: "SECOND WINDOW" };
     return render({ ts, chosen: c, held: false }, v, "UTC");
   };
-  const frameAt = (buf, x) => [36, 45, 54].every((y) => same(px(buf, x, y), COLORS.faint));
+  const frameAt = (buf, x) => [29, 38, 47].every((y) => same(px(buf, x, y), COLORS.faint));
+  const rightX = W - 1 - MARGIN - 22, leftX = MARGIN;
   const r1 = draw(right), l1 = draw(left);
-  assert.ok(frameAt(r1, W - 23) && !frameAt(r1, 0), "right of the main window: picture on the right");
-  assert.ok(frameAt(l1, 0) && !frameAt(l1, W - 23), "left of the main window: picture on the left");
+  assert.ok(frameAt(r1, rightX) && !frameAt(r1, leftX), "right of the main window: picture on the right");
+  assert.ok(frameAt(l1, leftX) && !frameAt(l1, rightX), "left of the main window: picture on the left");
+});
+
+test("nothing is drawn in the 2-pixel margin, whatever the card", () => {
+  for (const kind of KINDS) for (const state of STATES) {
+    const buf = card(kind, state);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (x >= MARGIN && x < W - MARGIN && y >= MARGIN && y < H - MARGIN) continue;
+      assert.ok(!px(buf, x, y).some((v) => v > 0), `${kind}/${state}: pixel lit at ${x},${y}`);
+    }
+  }
 });
 
 test("idle screen shows the weather limit instead of QUIET SKIES", () => {
@@ -126,7 +137,8 @@ test("the arrival countdown ticks with the clock, not with the polls", async () 
 test("a held card never says IN VIEW NOW", async () => {
   const { statusText } = await import("../shared/board.mjs");
   const c = { status: "IN VIEW NOW", countdownTo: null };
-  assert.equal(statusText(c, false, ts), "IN VIEW NOW");
+  assert.equal(statusText(c, false, ts), "", "in view goes without saying");
+  assert.equal(statusText({ status: "LANDING RWY 35" }, false, ts), "LANDING RWY 35", "the runway is news");
   assert.equal(statusText(c, true, ts), "OUT OF VIEW");
   assert.equal(statusText({ status: "IN VIEW IN 0:30", countdownTo: ts + 30_000 }, true, ts), "OUT OF VIEW", "a held prediction neither");
   // And the drawn card changes accordingly.

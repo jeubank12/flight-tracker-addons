@@ -66,16 +66,17 @@ test("routes travel through the record stream: live equals replay, and earlier s
   assert.deepEqual(live.map((x) => x.routes?.get("SWA1316")?.stops?.length ?? 0), batch.map((x) => x.routes?.get("SWA1316")?.stops?.length ?? 0));
 });
 
-test("the board's third line is the route, or empty", () => {
+test("the route follows the type on the second line, or nothing", () => {
   const [lat, lon] = travel(COS.lat, COS.lon, 10, 30);
   const ac = { hex: "abc", flight: "SWA1316", r: "N467WN", t: "B737", lat, lon, alt_baro: 12000, gs: 300, track: 190 };
   const c = { hex: "abc", ac, kind: "in-view", score: 600, alt: 12000, dCos: 30, look: null, reasons: [], status: "IN VIEW NOW" };
-  const rowLit = (buf) => { for (let y = 26; y < 33; y++) for (let x = 0; x < W; x++) if (buf[(y * W + x) * 3]) return true; return false; };
   const ts = Date.parse("2026-12-09T16:00:00Z");
+  const line = (buf) => Buffer.from(buf.subarray(18 * W * 3, 25 * W * 3));
   const withRoute = render({ ts, chosen: c, routes: new Map([["SWA1316", { stops: [DEN, COS] }]]) }, null, "UTC");
   const wrong = render({ ts, chosen: c, routes: new Map([["SWA1316", { stops: [PHX, MDW] }]]) }, null, "UTC");
   const none = render({ ts, chosen: c }, null, "UTC");
-  assert.ok(rowLit(withRoute), "route drawn");
-  assert.ok(!rowLit(wrong), "a route that doesn't fit the aircraft's position is not drawn");
-  assert.ok(!rowLit(none), "no route: empty line, no owner or registration");
+  assert.ok(!line(withRoute).equals(line(none)), "route drawn after the type");
+  assert.ok(line(wrong).equals(line(none)), "a route that doesn't fit the aircraft's position is not drawn");
+  const rest = (buf) => Buffer.from(buf.subarray(26 * W * 3));
+  assert.ok(rest(withRoute).equals(rest(none)), "nothing else moves");
 });

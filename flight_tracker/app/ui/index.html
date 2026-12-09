@@ -382,6 +382,17 @@ window.addEventListener("resize", () => show(idx));
   setInterval(setStatus, 5000);
   loadLogos();
   setInterval(loadLogos, 2 * 60_000);
+  // After an add-on update, reload the page so it runs the new code.
+  setInterval(async () => {
+    try {
+      const v = (await (await fetch("api/config")).json()).version;
+      if (v && v !== cfg.version) location.reload();
+    } catch {}
+  }, 30_000);
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState !== "visible") return;
+    try { const v = (await (await fetch("api/config")).json()).version; if (v && v !== cfg.version) location.reload(); } catch {}
+  });
 })().catch((e) => { $("status").textContent = `Failed to load: ${e.message}`; });
 </script>
 </body>
