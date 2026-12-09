@@ -4,6 +4,7 @@
 // ({home, main, rare, minEl, maxEl, maxNm, heightM}; may be null).
 // Output: scored candidates with human-readable reasons, and a chosen card.
 
+import { floorAt } from "./contrail.mjs";
 import { distanceNm, lookAngles, windowFor, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
 import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
@@ -170,6 +171,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   if (geoWin && !win) {
     if (view.wx && alt >= view.wx.ceilingMsl) reasons.push(`in the window but above the clouds (${view.wx.label || "ceiling"})`);
     else if (view.wx && look.nm > view.wx.visNm) reasons.push(`in the window but beyond the visibility (${(view.wx.visNm / 0.868976).toFixed(0)} mi)`);
+    else if (alt >= HIGH_FT && !dark && alt < (view.contrailFloorFt ?? 28000) && look.el < (view.highMinEl ?? 20)) reasons.push(`in the window but below where contrails form now (${Math.round((view.contrailFloorFt ?? 28000) / 100) * 100} ft)`);
     else if (sun === "glare") reasons.push(`in the window but lost in the sun's glare (within ${view.sunDeg ?? 25}° of the sun)`);
     else if (!dark && alt >= HIGH_FT && look.el < (view.highMinEl ?? 20)) reasons.push(`in the window but high traffic only counts ${view.highMinEl ?? 20}° or more up (it is ${look.el.toFixed(1)}°)`);
     else reasons.push(`in the window but too ${dark ? "far for its lights" : "small"} to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
@@ -201,8 +203,12 @@ export const DEFAULT_TUNING = {
 export function decide(snapshot, baseView, prev = null, tuning = DEFAULT_TUNING) {
   const t = { ...DEFAULT_TUNING, ...tuning };
   // The weather at this moment limits what can be seen.
-  const view = snapshot?.wx && baseView ? { ...baseView, wx: snapshot.wx } : baseView;
+  // Weather and the contrail floor at this moment limit what can be seen.
   const ts = snapshot.ts;
+  const floor = baseView ? floorAt(snapshot?.upper, ts, baseView.contrailMaxTempC ?? -45) : null;
+  const view = baseView && (snapshot?.wx || floor !== null)
+    ? { ...baseView, ...(snapshot.wx ? { wx: snapshot.wx } : {}), ...(floor !== null ? { contrailFloorFt: floor } : {}) }
+    : baseView;
   // One map carried along the chain of decisions; old entries pruned hourly.
   const local = prev?.kaffLocal ?? new Map();
   for (const ac of snapshot?.ac || []) noteKaffTraffic(local, ac, ts);
@@ -263,5 +269,5 @@ export function decide(snapshot, baseView, prev = null, tuning = DEFAULT_TUNING)
     }
   }
   const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : ts;
-  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, routes: snapshot.routes ?? null, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
+  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, contrailFloorFt: view?.contrailFloorFt ?? null, contrailFloorSource: floor !== null ? "forecast" : "default", routes: snapshot.routes ?? null, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
 }

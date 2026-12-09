@@ -1,5 +1,5 @@
 name: Flight Tracker
-version: "0.13.2"
+version: "0.14.0"
 slug: flight_tracker
 description: Records nearby ADS-B traffic, writes daily digests, and previews the LED flight board in the sidebar.
 url: https://github.com/jeubank12/flight-tracker-addons
@@ -50,6 +50,8 @@ options:
   view_sun_deg: 25
   view_contrail_nm: 35
   view_contrail_sun_deg: 50
+  view_contrail_floor_ft: 28000
+  view_contrail_max_temp_c: -45
   weather_stations: "KCOS"
   weather_minutes: 30
   view_height_m: 2
@@ -84,6 +86,8 @@ schema:
   view_sun_deg: float(0,90)?
   view_contrail_nm: float(1,100)?
   view_contrail_sun_deg: float(0,180)?
+  view_contrail_floor_ft: int(20000,50000)?
+  view_contrail_max_temp_c: float(-70,-20)?
   weather_stations: str?
   weather_minutes: int(5,180)
   view_height_m: float(0,100)

@@ -154,13 +154,15 @@ export function seeRangeNm(view, ac, ts, look = null) {
  *  that zone (view.contrailSunDeg) is wider than the glare (view.sunDeg).
  *  null: not near the sun, or the sun is down. */
 export function sunEffect(view, look, altFt, ts) {
-  if (!ts) return null;
-  const high = typeof altFt === "number" && altFt >= HIGH_FT;
-  const lim = high ? view?.contrailSunDeg ?? 50 : view?.sunDeg ?? 25;
-  if (!lim) return null;
+  if (!ts || !view) return null;
   const sep = sunSeparationDeg(view.home, ts, look.az, look.el);
-  if (sep === null || sep >= lim) return null;
-  return high ? "lit" : "glare";
+  if (sep === null) return null;
+  // A trail forms only high enough (and above 20,000 ft in any case): see contrail.mjs.
+  const trail = typeof altFt === "number" && altFt >= Math.max(HIGH_FT, view.contrailFloorFt ?? 28000);
+  const lit = view.contrailSunDeg ?? 50, glare = view.sunDeg ?? 25;
+  if (trail && lit && sep < lit) return "lit";
+  if (glare && sep < glare) return "glare";
+  return null;
 }
 
 export function windowFor(view, look, ac = null, altFt = null, ts = null) {

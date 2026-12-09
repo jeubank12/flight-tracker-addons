@@ -17,6 +17,7 @@ import { createRouteLookup } from "./routelookup.mjs";
 import { createLogoStore } from "./logos.mjs";
 import { retryPlan } from "./retry.mjs";
 import { parseMetars, wxState } from "./shared/weather.mjs";
+import { levelsFromOpenMeteo, contrailFloorFt, UPPER_HPA } from "./shared/contrail.mjs";
 import { gzipSync } from "node:zlib";
 import { promises as fs, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -24,7 +25,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.13.2";
+const VERSION = "0.14.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -378,6 +379,33 @@ async function weatherLoop(opts, writer, stats, signal) {
   }
 }
 
+// Upper-air temperatures (for how high contrails can form) every hour, written
+// into the recordings so replays use the conditions of the time.
+async function upperAirLoop(opts, writer, stats, signal) {
+  const vars = UPPER_HPA.flatMap((p) => [`temperature_${p}hPa`, `geopotential_height_${p}hPa`]).join(",");
+  const url = process.env.FT_UPPER_URL ||
+    `https://api.open-meteo.com/v1/forecast?latitude=${opts.center_lat}&longitude=${opts.center_lon}&hourly=${vars}&forecast_days=2&timezone=GMT`;
+  while (!signal.aborted) {
+    let waitMs = 60 * 60_000 - (Date.now() % 3_600_000) + 5 * 60_000; // a few minutes past each hour
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": userAgent(opts), Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const now = Date.now();
+      const levels = levelsFromOpenMeteo(await res.json(), now);
+      if (!levels.length) throw new Error("no levels in the response");
+      writer.append({ ts: now, kind: "upper", levels });
+      const f = contrailFloorFt(levels, opts.view_contrail_max_temp_c ?? -45);
+      stats.upper = { at: new Date(now).toISOString(), contrailFloorFt: f === Infinity ? "none" : f };
+      log(`upper air: ${levels.map((l) => `${l.hPa}hPa ${Math.round(l.zM * 3.28084 / 100) * 100}ft ${l.tC}C`).join(", ")} -> contrails ${f === Infinity ? "unlikely at any height" : `above ${f} ft`}`);
+    } catch (e) {
+      stats.upper = { ...(stats.upper || {}), error: `${new Date().toISOString()} ${e.message}` };
+      log(`upper air: ${e.message}; retrying in 10 min`);
+      waitMs = 10 * 60_000;
+    }
+    await new Promise((r) => { const t = setTimeout(r, waitMs); signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true }); });
+  }
+}
+
 async function pollLoop(kind, opts, writer, stats, signal) {
   const baseMs = (kind === "mil" ? opts.mil_poll_seconds : opts.poll_seconds) * 1000;
   let failures = 0;
@@ -501,6 +529,8 @@ export function buildView(opts, home, log = () => {}) {
     sunDeg: opts.view_sun_deg ?? 25,
     contrailNm: opts.view_contrail_nm ?? 35,
     contrailSunDeg: opts.view_contrail_sun_deg ?? 50,
+    contrailFloorFt: opts.view_contrail_floor_ft ?? 28000,
+    contrailMaxTempC: opts.view_contrail_max_temp_c ?? -45,
   };
   const pts = parseHorizon(opts.view_horizon);
   if (pts.length >= 2) {
@@ -705,6 +735,7 @@ export async function main() {
   const loops = [pollLoop("point", opts, writer, stats, ctrl.signal)];
   if (opts.mil_poll_seconds > 0) loops.push(pollLoop("mil", opts, writer, stats, ctrl.signal));
   loops.push(weatherLoop(opts, writer, stats, ctrl.signal));
+  loops.push(upperAirLoop(opts, writer, stats, ctrl.signal));
   await Promise.all(loops);
 }
 

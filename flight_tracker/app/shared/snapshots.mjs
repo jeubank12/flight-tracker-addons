@@ -16,6 +16,7 @@ export class SnapshotStream {
   constructor() {
     this.mil = null; // latest military record
     this.wx = null;  // latest weather record
+    this.upper = null; // latest upper-air record (contrail.mjs)
     this.routes = new Map(); // callsign -> route record; replaced, never mutated
     this.pending = []; // out-of-order mil/wx records newer than the last point
     this.lastPointTs = -Infinity;
@@ -28,6 +29,7 @@ export class SnapshotStream {
     for (const r of sorted) {
       if (r.kind === "mil") { if (!this.mil || r.ts >= this.mil.ts) this.mil = r; continue; }
       if (r.kind === "wx") { if (!this.wx || r.ts >= this.wx.ts) this.wx = r; continue; }
+      if (r.kind === "upper") { if (!this.upper || r.ts >= this.upper.ts) this.upper = r; continue; }
       if (r.kind === "route") {
         // A new map each time, so snapshots taken earlier keep the routes of their moment.
         if (r.callsign && (this.routes.get(r.callsign)?.ts ?? -Infinity) <= r.ts) this.routes = new Map(this.routes).set(r.callsign, r);
@@ -47,6 +49,7 @@ export class SnapshotStream {
     const state = this.wx && this.wx.ts <= p.ts ? wxState(this.wx.stations, p.ts) : null;
     if (state) snap.wx = state;
     if (this.routes.size) snap.routes = this.routes;
+    if (this.upper && this.upper.ts <= p.ts) snap.upper = this.upper;
     return snap;
   }
 }

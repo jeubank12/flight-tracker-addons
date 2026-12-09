@@ -262,7 +262,9 @@ function show(i) {
   // so a slow data source never stops it. Replay shows the data's own time.
   drawBoard();
   const wxEl = $("wx");
-  wxEl.textContent = wxSummary(d?.wx ?? null);
+  const cf = d?.contrailFloorFt;
+  const trails = cf == null ? "" : cf === Infinity ? " Contrails: too warm aloft for trails." : ` Contrails form above ${Math.round(cf / 100) * 100} ft${d.contrailFloorSource === "forecast" ? "" : " (default; no forecast)"}.`;
+  wxEl.textContent = wxSummary(d?.wx ?? null) + trails;
   wxEl.title = (d?.wx?.stations || []).map((s) => s.raw).filter(Boolean).join("\n");
   $("slider").value = idx;
   $("time").textContent = fmtTime(snaps[idx].ts);
