@@ -76,6 +76,19 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, upDeg: v.upDeg, windowTopDeg: v.windowTopDeg, highMinEl: v.highMinEl, horizon: v.horizon || null },
         });
       }
+      if (p === "/api/upperair") {
+        // Diagnostic: hourly temperature and humidity near airliner altitudes
+        // (Open-Meteo), for judging whether contrails would form. ?days=N back.
+        const days = Math.max(0, Math.min(30, Number(url.searchParams.get("days")) || 0));
+        const lv = [200, 250, 300].flatMap((l) => [`temperature_${l}hPa`, `relative_humidity_${l}hPa`]).join(",");
+        const q = `latitude=${opts.center_lat}&longitude=${opts.center_lon}&hourly=${lv}&past_days=${days}&forecast_days=1&timezone=${encodeURIComponent(opts.timezone)}`;
+        try {
+          const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { signal: AbortSignal.timeout(15_000) });
+          return send(res, r.status, await r.json());
+        } catch (e) {
+          return send(res, 502, { error: e.message });
+        }
+      }
       if (p === "/api/days") return send(res, 200, { days: await listDays() });
       if (p === "/api/day") {
         const day = url.searchParams.get("day") || "";
