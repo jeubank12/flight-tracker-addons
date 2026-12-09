@@ -13,6 +13,7 @@
 // earlier data. Oldest files are deleted once the total passes retention_mb.
 
 import { createBoardLive } from "./boardlive.mjs";
+import { createRouteLookup } from "./routelookup.mjs";
 import { retryPlan } from "./retry.mjs";
 import { parseMetars, wxState } from "./shared/weather.mjs";
 import { gzipSync } from "node:zlib";
@@ -22,7 +23,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.11.3";
+const VERSION = "0.12.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -571,7 +572,17 @@ export async function main() {
     const cutoff = Date.now() - RING_MS;
     while (ring.length && ring[0].rec.ts < cutoff) ring.shift();
     try { board.push(rec); } catch (e) { log(`board: ${e.message}`); }
+    // Routes for the card on the board and the ones likely to be next.
+    if (rec.kind === "point") {
+      const d = board.decision();
+      if (d?.chosen) routes.want(d.chosen.ac?.flight);
+      for (const c of d?.candidates || []) if (c.score >= 140) routes.want(c.ac?.flight);
+    }
   };
+  const routes = createRouteLookup({
+    append: (rec) => writer.append(rec), userAgent: () => userAgent(opts), dayOf: (ts) => localDayOf(ts, opts.timezone), log,
+    baseUrl: process.env.FT_ROUTE_URL || undefined,
+  });
   const stats = {
     version: VERSION,
     started: new Date().toISOString(),

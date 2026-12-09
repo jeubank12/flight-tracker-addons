@@ -71,6 +71,17 @@ which zcat and Python's `gzip` module both handle).
 | `view_horizon` | empty | Optional skyline: two or more `lat,lon,elevM` points separated by `;`, tracing the farthest ground you can see (a ridge, a road). Where it covers a bearing, aircraft must appear above that ground instead of `view_min_elevation_deg`. Kept in the add-on settings only. |
 | `contact` | empty | Optional email/URL added to the User-Agent, a courtesy to the feed operators. |
 
+## Flight routes
+
+The board's third line shows where an airline flight is coming from and going
+to (city names when they fit, airport codes otherwise). ADS-B doesn't carry
+routes, so the add-on looks up the callsigns of the card on the board and the
+likely next ones at [adsbdb](https://www.adsbdb.com), once per callsign per
+day, and records the answers alongside the traffic. Those databases go by
+flight number and can be stale or list several stops, so a route only shows
+when the aircraft is actually near the leg it claims to be flying. Other
+aircraft leave the line empty.
+
 ## Home location
 
 The window section uses the latitude, longitude and elevation configured in

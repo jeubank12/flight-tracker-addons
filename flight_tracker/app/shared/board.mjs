@@ -3,7 +3,8 @@
 
 import { glyph, GLYPH_W, GLYPH_H, ADVANCE } from "./font5x7.mjs";
 import { compassWord, lookAngles } from "./geo.mjs";
-import { typeName, operatorName } from "./names.mjs";
+import { typeName } from "./names.mjs";
+import { routeCallsign, routeText } from "./routes.mjs";
 import { KIND } from "./ranker.mjs";
 
 export const W = 128, H = 64;
@@ -241,7 +242,7 @@ function secondIsRight(view) {
   return ((mid(view.rare) - mid(view.main) + 540) % 360) - 180 > 0;
 }
 
-export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null) {
+export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null) {
   const ac = c.ac;
   const color = KIND_COLOR[c.kind] || COLORS.white;
   const callsign = (ac.flight || ac.r || ac.hex || "").toUpperCase();
@@ -263,10 +264,12 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
 
   // Rows 2-3: type and operator / registration.
   cv.text(0, 17, fit(typeName(ac.t).toUpperCase(), W), COLORS.amber);
-  const op = operatorName(ac.flight, ac.ownOp);
-  const reg = ac.r && ac.r !== callsign ? ac.r : "";
-  const line3 = [op.toUpperCase(), reg].filter(Boolean).join(" ");
-  cv.text(0, 26, fit(line3, W), COLORS.dim);
+  // Row 3: where the flight is going, when its route is known and fits where
+  // it actually is (see routes.mjs). Otherwise left empty.
+  const cs = routeCallsign(ac.flight);
+  const route = cs ? routes?.get(cs) : null;
+  const line3 = route ? routeText(route, ac, (t) => textWidth(t) <= W) : null;
+  if (line3) cv.text(0, 26, fit(line3, W), COLORS.dim);
 
   // Middle: the window picture (where the aircraft is, or the edge it will
   // come in from), then direction, distance and altitude. Every kind of card
@@ -305,7 +308,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
  */
 export function render(decision, view, tz = "America/Denver", trail = null, clockTs = null, overlays = null) {
   const cv = new Canvas(overlays);
-  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs);
+  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs, decision.routes);
   else renderIdle(cv, decision, tz, clockTs);
   return cv.px;
 }

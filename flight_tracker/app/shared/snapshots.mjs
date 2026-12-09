@@ -7,14 +7,16 @@ import { wxState } from "./weather.mjs";
  * The one way snapshots are built, live or replayed. Point records carry the
  * local area (one per poll); military records carry wider-area military
  * traffic (about once a minute); weather records carry airport reports (about
- * every 30 minutes). The stream remembers the latest military and weather
- * record across batches, so feeding records one poll at a time gives exactly
+ * every 30 minutes); route records carry a flight's origin and destination
+ * (looked up once per callsign per day). The stream remembers the latest
+ * military and weather record and every route across batches, so feeding records one poll at a time gives exactly
  * the same snapshots as feeding a whole day at once.
  */
 export class SnapshotStream {
   constructor() {
     this.mil = null; // latest military record
     this.wx = null;  // latest weather record
+    this.routes = new Map(); // callsign -> route record; replaced, never mutated
     this.pending = []; // out-of-order mil/wx records newer than the last point
     this.lastPointTs = -Infinity;
   }
@@ -26,6 +28,11 @@ export class SnapshotStream {
     for (const r of sorted) {
       if (r.kind === "mil") { if (!this.mil || r.ts >= this.mil.ts) this.mil = r; continue; }
       if (r.kind === "wx") { if (!this.wx || r.ts >= this.wx.ts) this.wx = r; continue; }
+      if (r.kind === "route") {
+        // A new map each time, so snapshots taken earlier keep the routes of their moment.
+        if (r.callsign && (this.routes.get(r.callsign)?.ts ?? -Infinity) <= r.ts) this.routes = new Map(this.routes).set(r.callsign, r);
+        continue;
+      }
       if (r.kind !== "point" || r.ts <= this.lastPointTs) continue;
       this.lastPointTs = r.ts;
       out.push(this.#snapshot(r));
@@ -39,6 +46,7 @@ export class SnapshotStream {
     const snap = { ts: p.ts, ac: p.ac.concat(extra.filter((a) => !seen.has(a.hex))) };
     const state = this.wx && this.wx.ts <= p.ts ? wxState(this.wx.stations, p.ts) : null;
     if (state) snap.wx = state;
+    if (this.routes.size) snap.routes = this.routes;
     return snap;
   }
 }

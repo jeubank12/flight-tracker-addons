@@ -263,5 +263,5 @@ export function decide(snapshot, baseView, prev = null, tuning = DEFAULT_TUNING)
     }
   }
   const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : ts;
-  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
+  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, routes: snapshot.routes ?? null, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
 }
