@@ -25,7 +25,7 @@ function send(res, status, body, type = "application/json", extra = {}) {
   res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-export function startServer({ port, opts, dir, writer, ring, getView, version, log }) {
+export function startServer({ port, opts, dir, writer, ring, getView, version, log, logos = null }) {
   const allowAny = process.env.FT_ALLOW_ANY === "1"; // tests only
 
   async function listDays() {
@@ -69,6 +69,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
       if (mod) {
         return send(res, 200, await fs.readFile(path.join(HERE, "shared", mod[1])), "text/javascript; charset=utf-8");
       }
+      if (p === "/api/logos") return send(res, 200, logos ? logos.toJSON() : {});
       if (p === "/api/config") {
         const v = getView();
         return send(res, 200, {

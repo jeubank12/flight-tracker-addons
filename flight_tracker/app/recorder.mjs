@@ -14,6 +14,7 @@
 
 import { createBoardLive } from "./boardlive.mjs";
 import { createRouteLookup } from "./routelookup.mjs";
+import { createLogoStore } from "./logos.mjs";
 import { retryPlan } from "./retry.mjs";
 import { parseMetars, wxState } from "./shared/weather.mjs";
 import { gzipSync } from "node:zlib";
@@ -23,7 +24,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.12.0";
+const VERSION = "0.13.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -565,7 +566,8 @@ export async function main() {
   const appendRecord = writer.append.bind(writer);
   // The physical board's logic runs here continuously (see boardlive.mjs).
   let view = null;
-  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => ring.map((r) => r.rec) });
+  const logos = createLogoStore({ dir: opts.logo_dir || "/share/flight_tracker/logos", log }).start();
+  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => ring.map((r) => r.rec), getLogos: () => logos.get() });
   writer.append = (rec) => {
     appendRecord(rec);
     ring.push({ seq: ++seq, rec });
@@ -667,7 +669,7 @@ export async function main() {
   });
   startServer({
     port: Number(process.env.FT_PORT) || 8099, opts, dir, writer, ring,
-    getView: () => view, version: VERSION, log,
+    getView: () => view, version: VERSION, log, logos,
   });
   startBoardServer({ port: Number(process.env.FT_BOARD_PORT) || 8098, board, tz: opts.timezone, log });
   let digesting = false;

@@ -11,14 +11,14 @@ const TRAIL_KEEP_MS = 3 * 60_000;
  * recent: records seen so far (oldest first), replayed when the view first
  * becomes available so the board starts with a full picture.
  */
-export function createBoardLive({ getView, tz, recent = () => [] }) {
+export function createBoardLive({ getView, tz, recent = () => [], getLogos = () => null }) {
   let stream = null, prev = null, snaps = [], frame = null, seq = 0, view = null;
 
   function step(s, render) {
     prev = decide(s, view, prev);
     snaps.push(s);
     while (snaps.length && snaps[0].ts < s.ts - TRAIL_KEEP_MS) snaps.shift();
-    if (render) frame = encodeFrame({ seq: ++seq, ...boardFrame(prev, view, tz, trailFor(snaps, snaps.length - 1, prev.chosen?.hex)) });
+    if (render) frame = encodeFrame({ seq: ++seq, ...boardFrame(prev, view, tz, trailFor(snaps, snaps.length - 1, prev.chosen?.hex), getLogos()) });
   }
 
   return {

@@ -5,6 +5,7 @@ import { glyph, GLYPH_W, GLYPH_H, ADVANCE } from "./font5x7.mjs";
 import { compassWord, lookAngles } from "./geo.mjs";
 import { typeName } from "./names.mjs";
 import { routeCallsign, routeText } from "./routes.mjs";
+import { drawImage } from "./logo.mjs";
 import { KIND } from "./ranker.mjs";
 
 export const W = 128, H = 64;
@@ -242,7 +243,15 @@ function secondIsRight(view) {
   return ((mid(view.rare) - mid(view.main) + 540) % 360) - 180 > 0;
 }
 
-export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null) {
+/** Airline badge colour: steady per airline, bright enough to read. */
+function badgeColor(code) {
+  let h = 0;
+  for (const ch of code) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const f = (n) => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)) * 0.75)); };
+  return [f(5), f(3), f(1)];
+}
+
+export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null) {
   const ac = c.ac;
   const color = KIND_COLOR[c.kind] || COLORS.white;
   const callsign = (ac.flight || ac.r || ac.hex || "").toUpperCase();
@@ -263,13 +272,32 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   else cv.text(0, 3, fit(callsign, room), COLORS.white, 1);
 
   // Rows 2-3: type and operator / registration.
-  cv.text(0, 17, fit(typeName(ac.t).toUpperCase(), W), COLORS.amber);
+  // Airline logo (or, without one, a small badge with its code) in the top
+  // right corner, below the tag. Logos are the user's own image files.
+  const airline = routeCallsign(ac.flight)?.slice(0, 3) ?? null;
+  const logo = airline ? logos?.get(airline) : null;
+  const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
+  const onRight = second && secondIsRight(view);
+  const LOGO = { x: W - 40, y: 14, w: 40, h: onRight ? 20 : 40 };
+  let rightEdge = W; // text on rows 17-50 stays left of this
+  if (logo) {
+    drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
+    rightEdge = LOGO.x - 2;
+  } else if (airline) {
+    const bw = textWidth(airline) + 6, bx = W - bw, bc = badgeColor(airline);
+    cv.line(bx, 13, W - 1, 13, bc); cv.line(bx, 23, W - 1, 23, bc);
+    cv.line(bx, 13, bx, 23, bc); cv.line(W - 1, 13, W - 1, 23, bc);
+    cv.text(bx + 3, 15, airline, bc);
+  }
+  const badgeEdge = !logo && airline ? W - (textWidth(airline) + 6) - 2 : rightEdge;
+
+  cv.text(0, 17, fit(typeName(ac.t).toUpperCase(), badgeEdge), COLORS.amber);
   // Row 3: where the flight is going, when its route is known and fits where
   // it actually is (see routes.mjs). Otherwise left empty.
   const cs = routeCallsign(ac.flight);
   const route = cs ? routes?.get(cs) : null;
-  const line3 = route ? routeText(route, ac, (t) => textWidth(t) <= W) : null;
-  if (line3) cv.text(0, 26, fit(line3, W), COLORS.dim);
+  const line3 = route ? routeText(route, ac, (t) => textWidth(t) <= rightEdge) : null;
+  if (line3) cv.text(0, 26, fit(line3, rightEdge), COLORS.dim);
 
   // Middle: the window picture (where the aircraft is, or the edge it will
   // come in from), then direction, distance and altitude. Every kind of card
@@ -277,19 +305,18 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
   // The second window's picture sits on the side of the board where that
   // window is (right of the main one, usually), so it can't be mistaken for it.
-  const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
   const wedge = second ? view.rare : view?.main;
-  const onRight = second && secondIsRight(view);
   if (view && wedge) drawWindowView(cv, onRight ? W - 22 : 1, 35, 21, view, wedge, c, trail, color, held);
   const tx = onRight ? 0 : 25;
-  const tw = onRight ? W - 24 : W - tx; // room for the text lines
+  const tw = Math.min(onRight ? W - 24 : W - tx, logo && !onRight ? rightEdge - tx : Infinity); // room for the text lines
   const rate = ac.baro_rate ?? ac.geom_rate;
   const trend = typeof rate === "number" ? (rate > 300 ? "↑" : rate < -300 ? "↓" : "") : "";
   if (look) cv.text(tx, 34, fit(`${compassWord(look.az)} ${look.nm.toFixed(1)}NM`, tw), COLORS.white);
   else cv.text(tx, 34, fit(`${c.dCos.toFixed(1)}NM FROM COS`, tw), COLORS.white);
   cv.text(tx, 42, fit(`${fmtAlt(c.alt)}${trend}`, tw), COLORS.white);
   if (typeof ac.gs === "number" && ac.gs >= 1) {
-    cv.text(tx, 50, fit(`${Math.round(ac.gs)}KT ${Math.round(ac.gs * 1.15078)}MPH`, tw), COLORS.amber);
+    const kt = `${Math.round(ac.gs)}KT`, mph = `${Math.round(ac.gs * 1.15078)}MPH`;
+    cv.text(tx, 50, textWidth(`${kt} ${mph}`) <= tw ? `${kt} ${mph}` : mph, COLORS.amber);
   }
 
   // Footer: status and clock, separated by a faint rule.
@@ -306,9 +333,9 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
  * clockTs: the time to show on the clock. Live displays pass the real time so
  * the clock never waits on data; replay leaves it out to show the data's time.
  */
-export function render(decision, view, tz = "America/Denver", trail = null, clockTs = null, overlays = null) {
+export function render(decision, view, tz = "America/Denver", trail = null, clockTs = null, overlays = null, logos = null) {
   const cv = new Canvas(overlays);
-  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs, decision.routes);
+  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs, decision.routes, logos);
   else renderIdle(cv, decision, tz, clockTs);
   return cv.px;
 }

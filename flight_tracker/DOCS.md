@@ -69,6 +69,7 @@ which zcat and Python's `gzip` module both handle).
 | `view_height_m` | 2 | Eye height above ground. |
 | `view_heywhatsthat_id` | empty | ID of a heywhatsthat.com panorama made at the home location. The add-on downloads its terrain skyline once (cached in the add-on's private storage) and uses it for every bearing; `view_horizon` then only fills gaps. |
 | `view_horizon` | empty | Optional skyline: two or more `lat,lon,elevM` points separated by `;`, tracing the farthest ground you can see (a ridge, a road). Where it covers a bearing, aircraft must appear above that ground instead of `view_min_elevation_deg`. Kept in the add-on settings only. |
+| `logo_dir` | /share/flight_tracker/logos | Folder of airline logo PNGs (see Airline logos). |
 | `contact` | empty | Optional email/URL added to the User-Agent, a courtesy to the feed operators. |
 
 ## Flight routes
@@ -81,6 +82,16 @@ day, and records the answers alongside the traffic. Those databases go by
 flight number and can be stale or list several stops, so a route only shows
 when the aircraft is actually near the leg it claims to be flying. Other
 aircraft leave the line empty.
+
+## Airline logos
+
+Put PNG files named by the airline's three-letter ICAO code (the start of its
+callsigns: `SWA.png`, `UAL.png`, `AAL.png`, ...) in `logo_dir`
+(default `/share/flight_tracker/logos`, created on start). They show in the
+board's top-right corner, scaled to fit 40x40, and are picked up within a
+minute of being added or changed. Transparent backgrounds work best: on an LED
+panel white is fully lit. Airlines without a file get a small badge with their
+code instead. The add-on ships no logos; they are your own files.
 
 ## Home location
 

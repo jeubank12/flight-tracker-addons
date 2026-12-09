@@ -234,12 +234,24 @@ function fmtTime(ts) {
   return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(ts));
 }
 
+// Airline logos (the user's own files, served by the add-on), same as the board.
+let logos = new Map();
+async function loadLogos() {
+  try {
+    const j = await (await fetch("api/logos")).json();
+    const next = new Map();
+    for (const [k, v] of Object.entries(j)) next.set(k, { w: v.w, h: v.h, rgba: Uint8Array.from(atob(v.rgba), (ch) => ch.charCodeAt(0)) });
+    logos = next;
+    if (snaps.length) drawBoard();
+  } catch {}
+}
+
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 function drawBoard() {
   const d = decisions[idx];
   const live = mode === "live" && idx === snaps.length - 1;
-  drawLED(render(d, view, tz, trailFor(snaps, idx, d?.chosen?.hex), live ? Date.now() : null));
+  drawLED(render(d, view, tz, trailFor(snaps, idx, d?.chosen?.hex), live ? Date.now() : null, null, logos));
 }
 
 function show(i) {
@@ -366,6 +378,8 @@ window.addEventListener("resize", () => show(idx));
   setInterval(pollTail, (cfg.pollSeconds || 10) * 1000);
   setInterval(() => { if (mode === "live" && snaps.length && idx === snaps.length - 1) drawBoard(); }, 1000);
   setInterval(setStatus, 5000);
+  loadLogos();
+  setInterval(loadLogos, 2 * 60_000);
 })().catch((e) => { $("status").textContent = `Failed to load: ${e.message}`; });
 </script>
 </body>

@@ -14,9 +14,9 @@ const ALIGN_CODE = { left: 0, center: 1, right: 2 };
 const ALIGN_NAME = { 0: "left", 1: "center", 2: "right" };
 
 /** The board's frame for a decision: pixels without the live parts, plus their instructions. */
-export function boardFrame(decision, view, tz, trail = null) {
+export function boardFrame(decision, view, tz, trail = null, logos = null) {
   const overlays = [];
-  const rgb = render(decision, view, tz, trail, null, overlays);
+  const rgb = render(decision, view, tz, trail, null, overlays, logos);
   return { frameMs: decision?.ts ?? 0, overlays, rgb };
 }
 
