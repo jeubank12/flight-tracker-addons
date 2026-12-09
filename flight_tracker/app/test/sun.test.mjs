@@ -16,14 +16,15 @@ function sunWorld(r) {
   }
   const sun = sunPosition(home.lat, home.lon, ts);
   view.horizon = view.horizon.map(() => -0.5);
-  view.main = [(sun.az + 300) % 360, (sun.az + 60) % 360];
+  view.main = [(sun.az + 290) % 360, (sun.az + 70) % 360];
   view.rare = null;
   view.sunDeg = 25;
+  view.contrailSunDeg = 50;
   view.contrailNm = 35;
   return { home, view, ts, sun };
 }
 
-const off = (view) => ({ ...view, sunDeg: 0 });
+const off = (view) => ({ ...view, sunDeg: 0, contrailSunDeg: 0 });
 const winOf = (ac, view, ts) => scoreAircraft(ac, view, ts)?.win ?? null;
 
 for (let i = 0; i < 12; i++) {
@@ -50,8 +51,12 @@ for (let i = 0; i < 12; i++) {
     assert.equal(highOn.status, "CONTRAIL");
     assert.ok(highOn.score >= 140, `worth the board (${highOn.score})`);
 
+    // Contrails light up farther from the sun than the glare reaches.
+    const wide = plane(home, sun.az + 38, between(r, 27, 33), { alt_baro: 34000 });
+    assert.equal(scoreAircraft(wide, view, ts)?.status, "CONTRAIL", "38° from the sun still lit");
+
     // The same jet well away from the sun (still in the window): the usual rules.
-    const away = plane(home, sun.az + 50, between(r, 27, 33), { alt_baro: 34000 });
+    const away = plane(home, sun.az + 58, between(r, 27, 33), { alt_baro: 34000 });
     assert.equal(winOf(away, view, ts), null, "no contrail pass away from the sun");
 
     // Beyond the contrail range, even toward the sun.

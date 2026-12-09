@@ -150,14 +150,17 @@ export function seeRangeNm(view, ac, ts, look = null) {
 
 /** Near the sun, by day: what the glare does to an aircraft at this spot.
  *  "glare": an aircraft body is lost in it. "lit": a high aircraft's contrail
- *  lights up (ice scatters sunlight forward), so it shows from much farther.
+ *  lights up (ice scatters sunlight forward), so it shows from much farther;
+ *  that zone (view.contrailSunDeg) is wider than the glare (view.sunDeg).
  *  null: not near the sun, or the sun is down. */
 export function sunEffect(view, look, altFt, ts) {
-  const lim = view?.sunDeg ?? 25;
-  if (!lim || !ts) return null;
+  if (!ts) return null;
+  const high = typeof altFt === "number" && altFt >= HIGH_FT;
+  const lim = high ? view?.contrailSunDeg ?? 50 : view?.sunDeg ?? 25;
+  if (!lim) return null;
   const sep = sunSeparationDeg(view.home, ts, look.az, look.el);
   if (sep === null || sep >= lim) return null;
-  return typeof altFt === "number" && altFt >= HIGH_FT ? "lit" : "glare";
+  return high ? "lit" : "glare";
 }
 
 export function windowFor(view, look, ac = null, altFt = null, ts = null) {

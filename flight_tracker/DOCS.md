@@ -61,7 +61,8 @@ which zcat and Python's `gzip` module both handle).
 | `board_up_deg` | 0 | Compass bearing shown at the top of the board's radar. Set it to the direction you face when looking out, so the arrow points where to look. A small tick marks north. Used for cards outside the window (USAFA flyovers). |
 | `view_window_top_deg` | 25 | How high the top of the window reaches, in degrees above level from where you sit. Sets the vertical scale of the board's window picture. |
 | `view_high_min_elevation_deg` | 20 | By day, traffic above 20,000 ft only counts when at least this high in the sky (and close enough to see by size): a contrail is never assumed (except near the sun, below). |
-| `view_sun_deg` | 25 | By day, within this many degrees of the sun: aircraft below 20,000 ft are treated as lost in the glare, while high traffic counts as a sunlit contrail (shown as CONTRAIL, out to `view_contrail_nm`, no size or height check). 0 turns this off. |
+| `view_sun_deg` | 25 | By day, aircraft below 20,000 ft within this many degrees of the sun are treated as lost in the glare. 0 turns this off. |
+| `view_contrail_sun_deg` | 50 | By day, high traffic within this many degrees of the sun counts as a sunlit contrail: shown as CONTRAIL, out to `view_contrail_nm`, with no size or height check. 0 turns this off. |
 | `view_contrail_nm` | 35 | How far a sunlit contrail counts as visible. |
 | `weather_stations` | KCOS | Airport weather stations (ICAO codes, comma-separated) whose reports limit what counts as visible. The lowest broken or overcast cloud layer is a ceiling: nothing above it counts. The worst reported visibility caps distance. Reports older than 2 hours are ignored, so a part-time station simply drops out. Leave empty to ignore weather. |
 | `weather_minutes` | 30 | How often to fetch the weather reports. |
