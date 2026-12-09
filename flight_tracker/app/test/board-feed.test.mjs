@@ -80,10 +80,17 @@ test("the board's compiled code draws exactly what the add-on's reference does",
       const bin = encodeFrame({ seq: i, ...boardFrame(d, view, tz, trailFor(snaps, i, d.chosen.hex)) });
       for (const dt of [250, 1_400, 9_999]) cases.push({ bin, now: d.ts + dt, tz, countdown: true });
     });
-    // Plus one guaranteed countdown card, from any shown aircraft.
-    const k = decisions.findIndex((d) => d.chosen);
-    if (k >= 0) {
-      const d = { ...decisions[k], held: false, chosen: { ...decisions[k].chosen, countdownTo: decisions[k].ts + 37_400 } };
+    // Plus one guaranteed countdown card, from any shown aircraft (or, in a
+    // world where nothing was shown, any aircraft at all).
+    let k = decisions.findIndex((d) => d.chosen);
+    let base = decisions[k]?.chosen;
+    if (k < 0) {
+      k = snaps.findIndex((s) => s.ac.length);
+      const ac = snaps[k]?.ac[0];
+      base = ac && { hex: ac.hex, ac, kind: "soon", score: 500, alt: ac.alt_baro, dCos: 10, look: null, win: null, reasons: [], status: "IN VIEW IN 0:37" };
+    }
+    if (k >= 0 && base) {
+      const d = { ...decisions[k], held: false, chosen: { ...base, countdownTo: decisions[k].ts + 37_400 } };
       const bin = encodeFrame({ seq: k, ...boardFrame(d, view, tz, trailFor(snaps, k, d.chosen.hex)) });
       for (const dt of [250, 1_400, 9_999, 37_000, 38_000]) cases.push({ bin, now: d.ts + dt, tz, countdown: true });
       // ...and the same as a contrail countdown, which carries its own label.
