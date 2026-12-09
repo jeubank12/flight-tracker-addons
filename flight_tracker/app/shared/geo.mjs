@@ -1,6 +1,6 @@
 // Geometry shared by the server and the browser preview. No Node imports.
 import { sightRangeNm } from "./sizes.mjs";
-import { isDark } from "./sun.mjs";
+import { isDark, sunSeparationDeg } from "./sun.mjs";
 
 export const HIGH_FT = 20000; // above this, an in-view aircraft is a contrail, not a close pass
 
@@ -148,19 +148,38 @@ export function seeRangeNm(view, ac, ts, look = null) {
   return sightRangeNm(ac, view?.sightFtPerMile) * (p === null ? 0.8 : 0.6 + 0.4 * p);
 }
 
+/** Near the sun, by day: what the glare does to an aircraft at this spot.
+ *  "glare": an aircraft body is lost in it. "lit": a high aircraft's contrail
+ *  lights up (ice scatters sunlight forward), so it shows from much farther.
+ *  null: not near the sun, or the sun is down. */
+export function sunEffect(view, look, altFt, ts) {
+  const lim = view?.sunDeg ?? 25;
+  if (!lim || !ts) return null;
+  const sep = sunSeparationDeg(view.home, ts, look.az, look.el);
+  if (sep === null || sep >= lim) return null;
+  return typeof altFt === "number" && altFt >= HIGH_FT ? "lit" : "glare";
+}
+
 export function windowFor(view, look, ac = null, altFt = null, ts = null) {
-  if (!view || look.el > view.maxEl || look.nm > view.maxNm) return null;
-  // Too small (or, at night, too dim) to pick out at this distance. High
-  // traffic gets no pass for contrails: by day it must also be high in the sky.
+  if (!view || look.el > view.maxEl) return null;
+  const sun = ac ? sunEffect(view, look, altFt, ts) : null;
+  // A lit contrail shows out to its own range; everything else to view.maxNm.
+  if (look.nm > (sun === "lit" ? Math.max(view.maxNm, view.contrailNm ?? 35) : view.maxNm)) return null;
   if (ac) {
     // Weather: nothing above the cloud deck, nothing beyond the visibility.
     if (view.wx) {
       if (typeof altFt === "number" && altFt >= view.wx.ceilingMsl) return null;
       if (look.nm > view.wx.visNm) return null;
     }
-    const dark = ts && isDark(view.home, ts);
-    if (!dark && altFt >= HIGH_FT && look.el < (view.highMinEl ?? 20)) return null;
-    if (look.nm > seeRangeNm(view, ac, ts, look)) return null;
+    if (sun === "glare") return null;
+    if (sun !== "lit") {
+      // Too small (or, at night, too dim) to pick out at this distance. High
+      // traffic away from the sun gets no pass for contrails: by day it must
+      // also be high in the sky.
+      const dark = ts && isDark(view.home, ts);
+      if (!dark && altFt >= HIGH_FT && look.el < (view.highMinEl ?? 20)) return null;
+      if (look.nm > seeRangeNm(view, ac, ts, look)) return null;
+    }
   }
   // A measured skyline wins where it exists; elsewhere use the minimum angle.
   const sky = view.horizon?.[Math.round(look.az) % 360];

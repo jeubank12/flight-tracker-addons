@@ -36,6 +36,7 @@ export function makeWorld(r, { mainDeg = null } = {}) {
     windowTopDeg: between(r, 20, 35),
     sightFtPerMile: 1.7, nightSightNm: 20,
     upDeg: Math.floor(r() * 360),
+    sunDeg: 0, // the sun rules have their own tests (sun.test.mjs)
   };
   return { home, view };
 }

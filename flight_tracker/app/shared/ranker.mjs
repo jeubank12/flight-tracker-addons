@@ -4,7 +4,7 @@
 // ({home, main, rare, minEl, maxEl, maxNm, heightM}; may be null).
 // Output: scored candidates with human-readable reasons, and a chosen card.
 
-import { distanceNm, lookAngles, windowFor, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT } from "./geo.mjs";
+import { distanceNm, lookAngles, windowFor, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
 import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
 
@@ -99,6 +99,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   const win = look ? windowFor(view, look, ac, alt, ts) : null;
   const sightNm = look ? seeRangeNm(view, ac, ts, look) : null;
   const dark = !!ts && isDark(view?.home, ts);
+  const sun = look ? sunEffect(view, look, alt, ts) : null;
 
   // Look ahead up to two minutes along the current track.
   let entersIn = null, entersLook = null;
@@ -135,7 +136,8 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
       s += 40 * (profileFactor(ac, look) ?? 0.5); // side-on is easier to see
       take(s, KIND.IN_VIEW, "IN VIEW NOW", `in the window, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
     } else {
-      take(250 + look.el * 3 + (notable ? 80 : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
+      if (sun === "lit") take(250 + Math.max(0, 35 - look.nm) * 3 + (notable ? 80 : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
+      else take(250 + look.el * 3 + (notable ? 80 : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
     }
   } else if (entersIn !== null) {
     const high = entersLook && alt >= HIGH_FT;
@@ -168,6 +170,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   if (geoWin && !win) {
     if (view.wx && alt >= view.wx.ceilingMsl) reasons.push(`in the window but above the clouds (${view.wx.label || "ceiling"})`);
     else if (view.wx && look.nm > view.wx.visNm) reasons.push(`in the window but beyond the visibility (${(view.wx.visNm / 0.868976).toFixed(0)} mi)`);
+    else if (sun === "glare") reasons.push(`in the window but lost in the sun's glare (within ${view.sunDeg ?? 25}° of the sun)`);
     else if (!dark && alt >= HIGH_FT && look.el < (view.highMinEl ?? 20)) reasons.push(`in the window but high traffic only counts ${view.highMinEl ?? 20}° or more up (it is ${look.el.toFixed(1)}°)`);
     else reasons.push(`in the window but too ${dark ? "far for its lights" : "small"} to see at ${look.nm.toFixed(1)} nm (limit ${sightNm.toFixed(1)} nm)`);
   }
