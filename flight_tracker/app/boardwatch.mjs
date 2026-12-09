@@ -26,8 +26,8 @@ export function createBoardWatch({ file, log = () => {}, gapMs = 30_000, now = (
     /** A /board.bin request: query params from the board, and its address. */
     fetched(params, ip) {
       const t = now();
-      const up = Number(params.get("up"));
-      const rr = params.get("rr"), heap = Number(params.get("heap")), blk = Number(params.get("blk"));
+      const num = (k) => (params.has(k) ? Number(params.get(k)) : NaN); // older firmware sends nothing
+      const up = num("up"), heap = num("heap"), blk = num("blk"), rr = params.get("rr");
       const reason = rr !== null ? RESET_REASONS[Number(rr)] ?? `code ${rr}` : null;
       const mem = Number.isFinite(heap) && heap > 0 ? ` (memory free ${Math.round(heap / 1024)}K, largest block ${Math.round(blk / 1024)}K)` : "";
       if (!last) write(`first fetch since the add-on started from ${ip}${Number.isFinite(up) ? `, board up ${Math.round(up)}s` : ""}${reason ? `, last reset: ${reason}` : ""}${mem}`);

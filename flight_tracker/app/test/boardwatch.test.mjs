@@ -19,3 +19,13 @@ test("board watch notes restarts with their reason, fetch gaps and low memory", 
   assert.ok(lines.some((l) => l.includes("fetching again")));
   assert.ok(lines.some((l) => l.includes("low memory")));
 });
+
+test("a board on older firmware (no health report) isn't mistaken for a restart", () => {
+  let t = 0;
+  const lines = [];
+  const w = createBoardWatch({ file: null, log: (m) => lines.push(m), now: () => t });
+  w.fetched(new URLSearchParams(""), "192.0.2.5");
+  t += 5000; w.fetched(new URLSearchParams("up=7&rr=3"), "192.0.2.5");
+  assert.ok(!lines.some((l) => l.includes("up 0s")), lines.join("\n"));
+  assert.ok(!lines.some((l) => l.includes("RESTARTED")));
+});
