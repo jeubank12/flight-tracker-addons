@@ -5,11 +5,12 @@
 import { routeCallsign, stopsFromAdsbdb } from "./shared/routes.mjs";
 
 const GAP_MS = 1500;          // between requests
-const RETRY_MS = 10 * 60_000; // after a failed request
+const RETRY_MS = [20_000, 60_000, 5 * 60_000]; // after the 1st, 2nd, later failed requests
 
 export function createRouteLookup({ append, userAgent, dayOf, log = () => {}, baseUrl = "https://api.adsbdb.com/v0/callsign/" }) {
   const done = new Map();   // `${day}|${callsign}` -> true (recorded) or retry-after time
   const queue = [];
+  const fails = new Map(); // key -> failed attempts today
   let busy = false;
 
   async function work() {
@@ -20,7 +21,7 @@ export function createRouteLookup({ append, userAgent, dayOf, log = () => {}, ba
         const cs = queue.shift();
         const key = `${dayOf(Date.now())}|${cs}`;
         try {
-          const res = await fetch(baseUrl + encodeURIComponent(cs), { headers: { "User-Agent": userAgent(), Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+          const res = await fetch(baseUrl + encodeURIComponent(cs), { headers: { "User-Agent": userAgent(), Accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
           if (res.status === 404) {
             append({ ts: Date.now(), kind: "route", callsign: cs, stops: [] });
             done.set(key, true);
@@ -33,8 +34,11 @@ export function createRouteLookup({ append, userAgent, dayOf, log = () => {}, ba
             log(`route: ${cs} ${stops.map((s) => s.iata || s.icao).join(" > ") || "unknown"}`);
           }
         } catch (e) {
-          done.set(key, Date.now() + RETRY_MS);
-          log(`route: ${cs}: ${e.message}; will retry`);
+          const n = (fails.get(key) || 0) + 1;
+          fails.set(key, n);
+          const wait = RETRY_MS[Math.min(n, RETRY_MS.length) - 1];
+          done.set(key, Date.now() + wait);
+          log(`route: ${cs}: ${e.message}; will retry in ${Math.round(wait / 1000)}s`);
         }
         await new Promise((r) => setTimeout(r, GAP_MS));
       }
@@ -51,7 +55,7 @@ export function createRouteLookup({ append, userAgent, dayOf, log = () => {}, ba
       const key = `${dayOf(Date.now())}|${cs}`;
       const d = done.get(key);
       if (d === true || (typeof d === "number" && Date.now() < d) || queue.includes(cs)) return;
-      done.set(key, Date.now() + RETRY_MS); // in flight
+      done.set(key, Date.now() + 60_000); // in flight
       queue.push(cs);
       work();
     },
