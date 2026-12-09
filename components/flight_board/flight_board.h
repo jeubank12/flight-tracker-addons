@@ -10,6 +10,11 @@
 #include <cstdio>
 #include <cstring>
 #include <sys/time.h>
+#ifdef ESP_PLATFORM
+#include <esp_system.h>
+#include <esp_timer.h>
+#include <esp_heap_caps.h>
+#endif
 #include <string>
 #include <vector>
 
@@ -188,5 +193,17 @@ template<class Put> void connecting(Put &put) {
   Overlay msg; msg.kind = STATUS; msg.align = CENTER; msg.y = 28; msg.text = "CONNECTING";
   draw_live(put, msg, 0, 0, 0, 0, DIM);
 }
+
+#ifdef ESP_PLATFORM
+/** The feed URL with the board's health attached (uptime, last reset reason,
+ *  free memory), which the add-on uses to log restarts. */
+inline std::string feed_url(const std::string &base) {
+  char q[96];
+  snprintf(q, sizeof q, "%cup=%lu&rr=%d&heap=%u&blk=%u", base.find('?') == std::string::npos ? '?' : '&',
+           (unsigned long) (esp_timer_get_time() / 1000000), (int) esp_reset_reason(),
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  return base + q;
+}
+#endif
 
 }  // namespace ftb

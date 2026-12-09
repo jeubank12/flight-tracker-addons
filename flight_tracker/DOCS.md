@@ -74,6 +74,13 @@ which zcat and Python's `gzip` module both handle).
 | `logo_dir` | /share/flight_tracker/logos | Folder of airline logo PNGs (see Airline logos). |
 | `contact` | empty | Optional email/URL added to the User-Agent, a courtesy to the feed operators. |
 
+## Board health log
+
+Each time the LED board fetches a frame it reports its uptime, why it last
+restarted and how much memory it has free. The add-on writes anything unusual
+(a restart and its reason, the board going quiet for more than 30 seconds,
+low memory) to its log and to `/share/flight_tracker/board.log`.
+
 ## Flight routes
 
 The board's third line shows where an airline flight is coming from and going

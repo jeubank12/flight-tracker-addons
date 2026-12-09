@@ -213,12 +213,14 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
  *   /board.bin  the current frame for the board (see shared/boardfeed.mjs)
  *   /board.png  what the board shows right now, enlarged, for checking by eye
  */
-export function startBoardServer({ port, board, tz, log }) {
+export function startBoardServer({ port, board, tz, log, watch = null }) {
+  if (watch) setInterval(() => watch.tick(), 5000).unref?.();
   const srv = http.createServer((req, res) => {
-    const p = (req.url || "/").split("?")[0];
+    const [p, q = ""] = (req.url || "/").split("?");
     const frame = board.frame();
     if (req.method !== "GET") { res.writeHead(405); return res.end(); }
     if (p === "/board.bin") {
+      watch?.fetched(new URLSearchParams(q), (req.socket.remoteAddress || "").replace(/^::ffff:/, ""));
       if (!frame) { res.writeHead(503, { "Retry-After": "10" }); return res.end("no frame yet"); }
       res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-store", "Content-Length": frame.length });
       return res.end(frame);

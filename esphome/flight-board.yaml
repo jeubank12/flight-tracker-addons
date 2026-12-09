@@ -84,7 +84,9 @@ interval:
           condition: wifi.connected
           then:
             - http_request.get:
-                url: ${feed_url}
+                # The board reports its uptime, last reset reason and memory with each
+                # fetch; the add-on logs restarts to /share/flight_tracker/board.log.
+                url: !lambda 'return ftb::feed_url("${feed_url}");'
                 capture_response: true
                 max_response_buffer_size: 32768
                 on_response:

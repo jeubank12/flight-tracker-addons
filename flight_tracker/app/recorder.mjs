@@ -15,6 +15,7 @@
 import { createBoardLive } from "./boardlive.mjs";
 import { createRouteLookup } from "./routelookup.mjs";
 import { createLogoStore } from "./logos.mjs";
+import { createBoardWatch } from "./boardwatch.mjs";
 import { retryPlan } from "./retry.mjs";
 import { parseMetars, wxState } from "./shared/weather.mjs";
 import { levelsFromOpenMeteo, contrailFloorFt, UPPER_HPA } from "./shared/contrail.mjs";
@@ -25,7 +26,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.16.2";
+const VERSION = "0.17.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -701,7 +702,7 @@ export async function main() {
     port: Number(process.env.FT_PORT) || 8099, opts, dir, writer, ring,
     getView: () => view, version: VERSION, log, logos,
   });
-  startBoardServer({ port: Number(process.env.FT_BOARD_PORT) || 8098, board, tz: opts.timezone, log });
+  startBoardServer({ port: Number(process.env.FT_BOARD_PORT) || 8098, board, tz: opts.timezone, log, watch: createBoardWatch({ file: path.join(path.dirname(opts.output_dir), "board.log"), log }) });
   let digesting = false;
   async function digests(includeYesterday) {
     if (digesting) return;
