@@ -1,0 +1,26 @@
+version: 2
+updates:
+  # Workflow actions (checkout, setup-node, ...): one weekly PR for all of them.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The add-on has no npm dependencies today; this keeps any it gains in check.
+  # Minor and patch updates come together; majors get their own PR.
+  - package-ecosystem: npm
+    directory: /flight_tracker/app
+    schedule:
+      interval: weekly
+      day: saturday
+    commit-message:
+      prefix: deps
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
