@@ -126,7 +126,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           }
         }
         const out = [...tracks.values()].sort((a, b) => a.fixes[0].ts - b.fixes[0].ts)
-          .map((t) => ({ ...t, first: t.fixes[0].time, last: t.fixes.at(-1).time, fixes: t.fixes.map(({ ts, ...f }) => f) }));
+          .map((t) => ({ ...t, first: t.fixes[0].time, last: t.fixes.at(-1).time, start: t.fixes[0].ts, end: t.fixes.at(-1).ts }));
         return send(res, 200, { day, minKt, maxAlt, nm: maxNm, tracks: out });
       }
       if (p === "/api/look") {
