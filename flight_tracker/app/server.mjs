@@ -10,7 +10,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDayBounds, localDayOf, readRecords, utcHourFiles } from "./digest.mjs";
-import { lookAngles, windowFor, seeRangeNm } from "./shared/geo.mjs";
+import { lookAngles, windowFor, seeRangeNm, distanceNm, bearingDeg, PLACES } from "./shared/geo.mjs";
 import { decide, scoreAircraft, DEFAULT_TUNING } from "./shared/ranker.mjs";
 import { buildSnapshots, switchStats } from "./shared/snapshots.mjs";
 import { composite, decodeFrame } from "./shared/boardfeed.mjs";
@@ -95,6 +95,39 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         const day = url.searchParams.get("day") || "";
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return send(res, 400, { error: "day=YYYY-MM-DD required" });
         return await streamDay(res, day);
+      }
+      if (p === "/api/fast") {
+        // Diagnostic: fast, low targets near the Academy, the signature of
+        // military jets that don't broadcast (civil traffic must stay under
+        // 250 kt below 10,000 ft). ?day=YYYY-MM-DD[&minKt=250][&maxAlt=18000][&nm=40]
+        const day = url.searchParams.get("day") || "";
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return send(res, 400, { error: "day=YYYY-MM-DD required" });
+        const minKt = Number(url.searchParams.get("minKt")) || 250;
+        const maxAlt = Number(url.searchParams.get("maxAlt")) || 18000;
+        const maxNm = Number(url.searchParams.get("nm")) || 40;
+        const [start, end] = localDayBounds(day, opts.timezone);
+        const tracks = new Map();
+        const tod = (ts) => new Date(ts).toLocaleTimeString("en-GB", { timeZone: opts.timezone });
+        for (const f of utcHourFiles(dir, start, end)) {
+          try { await fs.access(f); } catch { continue; }
+          for await (const rec of readRecords(f)) {
+            if (rec.kind !== "point" || rec.ts < start || rec.ts >= end) continue;
+            for (const ac of rec.ac || []) {
+              const alt = typeof ac.alt_baro === "number" ? ac.alt_baro : null;
+              if (alt === null || alt > maxAlt || typeof ac.lat !== "number" || !(ac.gs >= minKt)) continue;
+              const d = distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon);
+              if (d > maxNm) continue;
+              const t = tracks.get(ac.hex) || { hex: ac.hex, flight: (ac.flight || "").trim(), t: ac.t || null, src: ac.type || null,
+                mil: ((ac.dbFlags ?? 0) & 1) === 1, n: 0, minNm: Infinity, minAlt: Infinity, maxKt: 0, fixes: [] };
+              t.n++; t.minNm = Math.min(t.minNm, +d.toFixed(1)); t.minAlt = Math.min(t.minAlt, alt); t.maxKt = Math.max(t.maxKt, Math.round(ac.gs));
+              if (!t.fixes.length || rec.ts - t.fixes.at(-1).ts >= 30_000) t.fixes.push({ ts: rec.ts, time: tod(rec.ts), alt, kt: Math.round(ac.gs), trk: Math.round(ac.track ?? -1), nm: +d.toFixed(1), brgFromUsafa: Math.round(bearingDeg(PLACES.usafa.lat, PLACES.usafa.lon, ac.lat, ac.lon)) });
+              tracks.set(ac.hex, t);
+            }
+          }
+        }
+        const out = [...tracks.values()].sort((a, b) => a.fixes[0].ts - b.fixes[0].ts)
+          .map((t) => ({ ...t, first: t.fixes[0].time, last: t.fixes.at(-1).time, fixes: t.fixes.map(({ ts, ...f }) => f) }));
+        return send(res, 200, { day, minKt, maxAlt, nm: maxNm, tracks: out });
       }
       if (p === "/api/look") {
         // Diagnostic: how flights inside a lat/lon box looked from the window.
