@@ -39,6 +39,7 @@
   tr.chosen td { color: var(--accent); }
   .reasons { color: var(--dim); font-size: 12px; }
   .note { color: var(--dim); font-size: 12px; }
+  #profileLink { color: #7cc4ff; font-size: 13px; text-decoration: none; margin-left: auto; }
   .pill { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #111; white-space: nowrap; }
   @media (max-width: 560px) { .hide-sm { display: none; } }
 </style>
@@ -46,7 +47,8 @@
 <body>
 <main>
   <header>
-    <h1>Flight Board</h1>
+    <h1 id="title">Flight Board</h1>
+    <a id="profileLink" class="note" hidden></a>
     <span class="status" id="status">Loading…</span>
   </header>
 
@@ -409,6 +411,13 @@ window.addEventListener("resize", () => show(idx));
 (async () => {
   cfg = await (await fetch("api/config")).json();
   view = cfg.view; tz = cfg.tz || tz;
+  // Home and vacation previews link to each other (vacation/ is proxied).
+  if (cfg.profile === "vacation") {
+    $("title").textContent = `Flight Board · ${cfg.profileName || "Vacation"}`;
+    Object.assign($("profileLink"), { href: "../", textContent: "← Home", hidden: false });
+  } else if (cfg.vacation) {
+    Object.assign($("profileLink"), { href: "vacation/", textContent: `${cfg.vacation.name} →`, hidden: false });
+  }
   $("legend").innerHTML = [
     [KIND.MILITARY, "Military / emergency"], [KIND.AERO_CLUB, "Aero club"], [KIND.IN_VIEW, "In view"],
     [KIND.SOON, "Coming into view"], [KIND.NOTABLE, "Heavy"], [KIND.CONTRAIL, "Contrail"],

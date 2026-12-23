@@ -104,6 +104,18 @@ there. The add-on ships no logos; they are your own files. Without a logo the co
 shows a generic silhouette of the aircraft's class (single, twin, business
 jet, airliner, fighter, helicopter, ...), from its type code or ADS-B category.
 
+## Vacation recording
+
+Set `vacation_enabled` with a temporary location (`vacation_lat`, `vacation_lon`)
+to record a second spot while the home recorder keeps going. It runs as a
+separate recorder with its own recordings under `<base>/vacation` (500 MB
+retention at most), its own preview at the **Vacation →** link in the panel,
+and no board feed or military polling. `vacation_view_main` is the window
+wedge there, `vacation_height_m` how far above the ground you are (ground
+elevation is looked up automatically), `vacation_timezone` an IANA zone such
+as `America/Los_Angeles`, and `vacation_weather_stations` METAR station IDs.
+Turn it off when you're home; the recordings stay until retention removes them.
+
 ## Home location
 
 The window section uses the latitude, longitude and elevation configured in

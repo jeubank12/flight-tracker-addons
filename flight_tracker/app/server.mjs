@@ -25,8 +25,22 @@ function send(res, status, body, type = "application/json", extra = {}) {
   res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-export function startServer({ port, opts, dir, writer, ring, getView, version, log, logos = null }) {
+export function startServer({ port, opts, dir, writer, ring, getView, version, log, logos = null, profile = "home", vacationPort = null, vacationName = null }) {
   const allowAny = process.env.FT_ALLOW_ANY === "1"; // tests only
+  // The vacation recorder listens on loopback only; the home server is its
+  // sole client, after Ingress has already checked the request.
+  const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+  const allowed = (ip) => (profile === "vacation" ? LOOPBACK.has(ip) : INGRESS_IPS.has(ip));
+
+  function proxyVacation(req, res, rest) {
+    if (!vacationPort) return send(res, 404, "<p>Vacation recording is off. Turn it on in the add-on options.</p>", "text/html; charset=utf-8");
+    const up = http.request({ host: "127.0.0.1", port: vacationPort, path: rest, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${vacationPort}` } }, (r) => {
+      res.writeHead(r.statusCode || 502, r.headers);
+      r.pipe(res);
+    });
+    up.on("error", () => { if (!res.headersSent) send(res, 503, "<p>Vacation recorder is starting; try again in a few seconds.</p>", "text/html; charset=utf-8"); else res.end(); });
+    req.pipe(up);
+  }
 
   async function listDays() {
     const days = new Set([localDayOf(Date.now(), opts.timezone)]);
@@ -57,9 +71,14 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
 
   const server = http.createServer(async (req, res) => {
     try {
-      if (!allowAny && !INGRESS_IPS.has(req.socket.remoteAddress)) return send(res, 403, { error: "ingress only" });
+      if (!allowAny && !allowed(req.socket.remoteAddress)) return send(res, 403, { error: "ingress only" });
       const url = new URL(req.url, "http://x");
       const p = url.pathname;
+
+      if (profile === "home" && (p === "/vacation" || p.startsWith("/vacation/"))) {
+        if (p === "/vacation") { res.writeHead(302, { Location: "vacation/" }); return res.end(); }
+        return proxyVacation(req, res, p.slice("/vacation".length) + url.search);
+      }
 
       if (p === "/favicon.ico") { res.writeHead(204); return res.end(); }
       if (p === "/" || p === "/index.html") {
@@ -74,6 +93,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         const v = getView();
         return send(res, 200, {
           version, tz: opts.timezone, pollSeconds: opts.poll_seconds,
+          profile, profileName: profile === "vacation" ? vacationName : null, vacation: vacationPort ? { name: vacationName } : null,
           view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, upDeg: v.upDeg, windowTopDeg: v.windowTopDeg, highMinEl: v.highMinEl, sunDeg: v.sunDeg, contrailNm: v.contrailNm, contrailSunDeg: v.contrailSunDeg, contrailFloorFt: v.contrailFloorFt, contrailMaxTempC: v.contrailMaxTempC, horizon: v.horizon || null },
         });
       }
@@ -236,7 +256,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
       else res.end();
     }
   });
-  server.listen(port, "0.0.0.0", () => log(`preview panel listening on ${port}`));
+  server.listen(port, profile === "vacation" ? "127.0.0.1" : "0.0.0.0", () => log(`preview panel listening on ${port}`));
   return server;
 }
 

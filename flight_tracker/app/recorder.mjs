@@ -20,13 +20,14 @@ import { retryPlan } from "./retry.mjs";
 import { parseMetars, wxState } from "./shared/weather.mjs";
 import { levelsFromOpenMeteo, contrailFloorFt, UPPER_HPA } from "./shared/contrail.mjs";
 import { gzipSync } from "node:zlib";
+import * as childProcess from "node:child_process";
 import { promises as fs, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.17.3";
+const VERSION = "0.18.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -72,6 +73,74 @@ export function loadOptions() {
   }
   return { ...DEFAULTS, ...fromFile };
 }
+
+// ---------- vacation profile ----------
+//
+// A second recorder, run as a child process, that watches a temporary
+// location from the add-on options while the home recorder keeps going. It
+// keeps its own recordings under <base>/vacation and serves its own preview,
+// which the home preview proxies at vacation/. No board feed, no military
+// polling (the home recorder already covers that), no home skyline.
+
+export function vacationValid(o) {
+  return !!o.vacation_enabled && Number.isFinite(o.vacation_lat) && Number.isFinite(o.vacation_lon) &&
+    !(o.vacation_lat === 0 && o.vacation_lon === 0);
+}
+
+export function vacationOptions(o) {
+  const base = path.join(path.dirname(o.output_dir), "vacation");
+  return {
+    ...o,
+    profile: "vacation",
+    center_lat: o.vacation_lat,
+    center_lon: o.vacation_lon,
+    radius_nm: o.vacation_radius_nm || 25,
+    timezone: o.vacation_timezone || o.timezone,
+    view_main: o.vacation_view_main || "0-359",
+    view_rare: "",
+    view_horizon: "",
+    view_heywhatsthat_id: "",
+    view_height_m: o.vacation_height_m ?? 2,
+    weather_stations: o.vacation_weather_stations || "",
+    mil_poll_seconds: 0,
+    output_dir: path.join(base, "recordings"),
+    digest_dir: path.join(base, "digests"),
+    retention_mb: Math.min(o.retention_mb, 500),
+  };
+}
+
+// Ground elevation for the vacation spot (Open-Meteo), so look angles are
+// measured from the right height. Falls back to sea level.
+async function vacationHome(opts, log) {
+  const u = process.env.FT_ELEV_URL || "https://api.open-meteo.com/v1/elevation";
+  try {
+    const r = await fetch(`${u}?latitude=${opts.center_lat}&longitude=${opts.center_lon}`, { signal: AbortSignal.timeout(15_000) });
+    const e = (await r.json())?.elevation?.[0];
+    if (Number.isFinite(e)) { log(`vacation location: ground elevation ${Math.round(e)} m`); return { lat: opts.center_lat, lon: opts.center_lon, elevM: e }; }
+  } catch (e) { log(`vacation location: elevation lookup failed (${e.message}); using 0 m`); }
+  return { lat: opts.center_lat, lon: opts.center_lon, elevM: 0 };
+}
+
+// Runs the vacation recorder alongside, restarting it if it stops.
+function startVacationChild(log) {
+  const { fork } = childProcess;
+  let child = null, stopped = false, delay = 5_000;
+  const spawn = () => {
+    const t0 = Date.now();
+    child = fork(new URL(import.meta.url).pathname, [], { env: { ...process.env, FT_PROFILE: "vacation", FT_PORT: String(VACATION_PORT) } });
+    child.on("exit", (code, sig) => {
+      child = null;
+      if (stopped) return;
+      if (Date.now() - t0 > 10 * 60_000) delay = 5_000;
+      log(`vacation recorder stopped (${sig || code}); restarting in ${delay / 1000}s`);
+      setTimeout(spawn, delay);
+      delay = Math.min(delay * 2, 5 * 60_000);
+    });
+  };
+  spawn();
+  return { stop() { stopped = true; child?.kill("SIGTERM"); } };
+}
+export const VACATION_PORT = Number(process.env.FT_VACATION_PORT) || 8097;
 
 // ---------- sources ----------
 
@@ -324,8 +393,9 @@ function sleep(ms, signal) {
   });
 }
 
+const LOG_PREFIX = process.env.FT_PROFILE === "vacation" ? "[vacation] " : "";
 function log(msg) {
-  console.log(`${new Date().toISOString()} ${msg}`);
+  console.log(`${new Date().toISOString()} ${LOG_PREFIX}${msg}`);
 }
 
 export async function fetchSnapshot(url, headers) {
@@ -584,7 +654,10 @@ export async function loadHeyWhatsThat(opts, log) {
 // ---------- main ----------
 
 export async function main() {
-  const opts = loadOptions();
+  const homeOpts = loadOptions();
+  const isVacation = process.env.FT_PROFILE === "vacation";
+  if (isVacation && !vacationValid(homeOpts)) { log("vacation profile is off or has no location; exiting"); process.exit(0); }
+  const opts = isVacation ? vacationOptions(homeOpts) : homeOpts;
   const dir = opts.output_dir;
   await fs.mkdir(dir, { recursive: true });
   const statusPath = path.join(path.dirname(dir), "status.json");
@@ -598,6 +671,7 @@ export async function main() {
   // The physical board's logic runs here continuously (see boardlive.mjs).
   let view = null;
   const logos = createLogoStore({ dir: opts.logo_dir || "/share/flight_tracker/logos", log }).start();
+  const vacation = !isVacation && vacationValid(opts) ? startVacationChild(log) : null;
   const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => ring.map((r) => r.rec), getLogos: () => logos.get() });
   writer.append = (rec) => {
     appendRecord(rec);
@@ -669,6 +743,7 @@ export async function main() {
     stopping = true;
     log(`${sig}: flushing and exiting`);
     ctrl.abort();
+    vacation?.stop();
     clearInterval(flushTimer);
     clearInterval(retentionTimer);
     clearInterval(summaryTimer);
@@ -679,9 +754,9 @@ export async function main() {
   process.on("SIGINT", () => stop("SIGINT"));
 
   // Daily digests: today every hour, plus yesterday shortly after midnight.
-  loadHome(log).then(async (home) => {
+  (isVacation ? vacationHome(opts, log) : loadHome(log)).then(async (home) => {
     const v = buildView(opts, home, log);
-    if (v) {
+    if (v && !isVacation) {
       const hwt = await loadHeyWhatsThat(opts, log);
       if (hwt) {
         const site = Number.isFinite(hwt.elev_amsl) ? hwt.elev_amsl : home.elevM;
@@ -701,8 +776,11 @@ export async function main() {
   startServer({
     port: Number(process.env.FT_PORT) || 8099, opts, dir, writer, ring,
     getView: () => view, version: VERSION, log, logos,
+    profile: isVacation ? "vacation" : "home",
+    vacationPort: !isVacation && vacationValid(opts) ? VACATION_PORT : null,
+    vacationName: opts.vacation_name || "Vacation",
   });
-  startBoardServer({ port: Number(process.env.FT_BOARD_PORT) || 8098, board, tz: opts.timezone, log, watch: createBoardWatch({ file: path.join(path.dirname(opts.output_dir), "board.log"), log }) });
+  if (!isVacation) startBoardServer({ port: Number(process.env.FT_BOARD_PORT) || 8098, board, tz: opts.timezone, log, watch: createBoardWatch({ file: path.join(path.dirname(opts.output_dir), "board.log"), log }) });
   let digesting = false;
   async function digests(includeYesterday) {
     if (digesting) return;
