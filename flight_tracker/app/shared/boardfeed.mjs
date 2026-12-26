@@ -3,7 +3,7 @@
 // the board redraws every second from its own clock. See esphome/flight_board.h
 // for the board's side; composite() here is the reference for what it draws.
 
-import { render, drawLive, Canvas, COLORS, W, H, fmtClock, textWidth } from "./board.mjs";
+import { render, drawLive, Canvas, COLORS, W, H, FOOTER_Y, fmtClock, textWidth } from "./board.mjs";
 
 export const MAGIC = "FTB1";
 export const STALE_MS = 60_000;          // older data: the clock turns red
@@ -69,7 +69,7 @@ export function composite(frame, nowTs, tz) {
   const cv = new Canvas();
   cv.px.set(frame.rgb);
   const stale = nowTs - frame.frameMs > STALE_MS;
-  const footerClock = frame.overlays.find((o) => o.kind === "clock" && o.y === 57);
+  const footerClock = frame.overlays.find((o) => o.kind === "clock" && o.y === FOOTER_Y);
   const fcw = footerClock ? textWidth(fmtClock(nowTs, tz)) : 0;
   for (const ov of frame.overlays) {
     const spec = ov.kind === "clock" && stale ? { ...ov, color: COLORS.red } : ov;

@@ -23,7 +23,7 @@
 namespace ftb {
 
 constexpr int W = 128, H = 64;
-constexpr int FOOTER_Y = 57;
+constexpr int FOOTER_Y = 55;
 constexpr int64_t STALE_MS = 60000;      // older data: the clock turns red
 constexpr int64_t OFFLINE_MS = 600000;   // older still, or no data: FEED OFFLINE
 constexpr uint8_t RED[3] = {255, 45, 35}, DIM[3] = {110, 104, 96};
