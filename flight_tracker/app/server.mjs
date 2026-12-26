@@ -94,7 +94,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         return send(res, 200, {
           version, tz: opts.timezone, pollSeconds: opts.poll_seconds,
           profile, profileName: profile === "vacation" ? vacationName : null, vacation: vacationPort ? { name: vacationName } : null,
-          view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, upDeg: v.upDeg, windowTopDeg: v.windowTopDeg, highMinEl: v.highMinEl, sunDeg: v.sunDeg, contrailNm: v.contrailNm, contrailSunDeg: v.contrailSunDeg, contrailFloorFt: v.contrailFloorFt, contrailMaxTempC: v.contrailMaxTempC, horizon: v.horizon || null },
+          view: v && { home: v.home, main: v.main, rare: v.rare, minEl: v.minEl, maxEl: v.maxEl, maxNm: v.maxNm, heightM: v.heightM, sightFtPerMile: v.sightFtPerMile, nightSightNm: v.nightSightNm, upDeg: v.upDeg, outside: v.outside, outsideMinEl: v.outsideMinEl, windowTopDeg: v.windowTopDeg, highMinEl: v.highMinEl, sunDeg: v.sunDeg, contrailNm: v.contrailNm, contrailSunDeg: v.contrailSunDeg, contrailFloorFt: v.contrailFloorFt, contrailMaxTempC: v.contrailMaxTempC, horizon: v.horizon || null },
         });
       }
       if (p === "/api/upperair") {

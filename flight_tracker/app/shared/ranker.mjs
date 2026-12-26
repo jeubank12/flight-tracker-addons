@@ -5,14 +5,14 @@
 // Output: scored candidates with human-readable reasons, and a chosen card.
 
 import { floorAt } from "./contrail.mjs";
-import { distanceNm, lookAngles, windowFor, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
+import { distanceNm, lookAngles, windowFor, canSee, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
 import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
 
 export const KIND = {
   MILITARY: "military", FLYOVER: "flyover", EMERGENCY: "emergency", IN_VIEW: "in-view",
   SOON: "soon", CONTRAIL: "contrail", SECOND: "second-window", AERO_CLUB: "aero-club",
-  NOTABLE: "notable", LANDING: "landing", IDLE: "idle",
+  NOTABLE: "notable", LANDING: "landing", OUTSIDE: "outside", IDLE: "idle",
 };
 
 const LOOKAHEAD_S = [15, 30, 45, 60, 75, 90, 105, 120];
@@ -183,7 +183,58 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, countdownTo, countdownLabel, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
+/**
+ * Score an aircraft that can be seen from outside in any direction, for when
+ * nothing qualifies for the window (view.outside). The same measures as a
+ * plane in the window, without the window. Null when it can't be seen.
+ */
+export function scoreOutside(ac, view, ts = null) {
+  if (typeof ac.lat !== "number" || typeof ac.lon !== "number") return null;
+  const alt = altitudeOf(ac);
+  if (alt === null) return null;
+  const look = lookAngles(view, ac.lat, ac.lon, alt);
+  if (look.el < (view.outsideMinEl ?? 5) || !canSee(view, look, ac, alt, ts)) return null;
+  const military = (ac.dbFlags & 1) === 1, emergency = ["7500", "7600", "7700"].includes(ac.squawk);
+  const highByDay = alt >= HIGH_FT && !(ts && isDark(view.home, ts));
+  let s = highByDay ? 250 + Math.min(look.el, 60) * 3
+    : 600 + Math.max(0, 25 - look.nm) * 3 + Math.min(look.el, 20) * 2 + 40 * (profileFactor(ac, look) ?? 0.5);
+  if (NOTABLE.has(ac.t)) s += 60;
+  if (military) s += 200;
+  if (emergency) s += 350;
+  const score = Math.round(s);
+  return { sightNm: seeRangeNm(view, ac, ts, look), hex: ac.hex, score, kind: KIND.OUTSIDE, status: "", countdownTo: null, countdownLabel: null,
+    reasons: [`visible outside, ${look.el.toFixed(0)}° up, ${look.nm.toFixed(1)} nm (${score})`],
+    ac, alt, look, win: null, entersIn: null, entersLook: null, outside: true,
+    dUsafa: distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon), dCos: distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) };
+}
+
+/** Pick the outside card: the best score seen on two polls in a row, with the
+ *  same dwell, margin and (shorter) grace as window cards so it doesn't blink. */
+function decideOutside(snapshot, view, prev, t) {
+  const ts = snapshot.ts;
+  const list = (snapshot.ac || []).map((ac) => scoreOutside(ac, view, ts)).filter(Boolean).sort((a, b) => b.score - a.score);
+  const streaks = {};
+  for (const c of list) streaks[c.hex] = (prev?.outsideStreaks?.[c.hex] ?? 0) + 1;
+  const leader = list.find((c) => streaks[c.hex] >= t.confirmPolls) ?? null;
+  const was = prev?.chosen?.outside ? prev : null;
+  let chosen = leader, held = false, lastQualified = leader ? ts : null, why = "nothing for the window: best of what's visible outside";
+  if (was) {
+    const cur = list.find((c) => c.hex === was.chosen.hex);
+    const dwell = ts - was.since;
+    if (cur) {
+      const beaten = leader && leader.hex !== cur.hex && dwell >= t.minDwellMs &&
+        leader.score - cur.score >= Math.max(t.switchMargin, cur.score * t.switchRatio);
+      if (!beaten) { chosen = cur; lastQualified = ts; }
+    } else if (!leader && ts - was.lastQualified <= t.outsideGraceMs) {
+      chosen = was.chosen; held = true; lastQualified = was.lastQualified;
+      why = `holding: last seen outside ${Math.round((ts - lastQualified) / 1000)}s ago`;
+    }
+  }
+  return { chosen, held, lastQualified, why, streaks, list };
+}
+
 export const DEFAULT_TUNING = {
+  outsideGraceMs: 20_000, // keep an outside card this long after it can't be seen
   minScore: 140,       // below this, nothing deserves the board
   graceMs: 45_000,     // keep a card this long after it stops qualifying
   minDwellMs: 20_000,  // no challenger can replace a card shown for less than this
@@ -200,7 +251,9 @@ export const DEFAULT_TUNING = {
  * qualifying (edge of the window, a missed poll, a prediction that flickers),
  * and a different aircraft only takes over when it is clearly better.
  */
-export function decide(snapshot, baseView, prev = null, tuning = DEFAULT_TUNING) {
+export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNING) {
+  // An outside card is only a filler: the window logic treats it as an idle board.
+  const prev = prevAny?.chosen?.outside ? { ...prevAny, chosen: null, lastQualified: null } : prevAny;
   const t = { ...DEFAULT_TUNING, ...tuning };
   // The weather at this moment limits what can be seen.
   // Weather and the contrail floor at this moment limit what can be seen.
@@ -268,6 +321,16 @@ export function decide(snapshot, baseView, prev = null, tuning = DEFAULT_TUNING)
       }
     }
   }
-  const since = prev?.chosen && chosen && prev.chosen.hex === chosen.hex ? prev.since : ts;
-  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, contrailFloorFt: view?.contrailFloorFt ?? null, contrailFloorSource: floor !== null ? "forecast" : "default", routes: snapshot.routes ?? null, candidates: cands.slice(0, 8), nearby: (snapshot.ac || []).length };
+  let outsideStreaks, shown = cands.slice(0, 8);
+  if (view?.outside) {
+    const o = decideOutside(snapshot, view, prevAny, t);
+    outsideStreaks = o.streaks;
+    if (!chosen && o.chosen) {
+      ({ chosen, held, lastQualified, why } = o);
+      const top = o.list.slice(0, 4);
+      shown = [...top, ...cands.filter((c) => !top.some((x) => x.hex === c.hex))].slice(0, 8);
+    }
+  }
+  const since = prevAny?.chosen && chosen && prevAny.chosen.hex === chosen.hex && !!prevAny.chosen.outside === !!chosen.outside ? prevAny.since : ts;
+  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, contrailFloorFt: view?.contrailFloorFt ?? null, contrailFloorSource: floor !== null ? "forecast" : "default", routes: snapshot.routes ?? null, outsideStreaks, candidates: shown, nearby: (snapshot.ac || []).length };
 }

@@ -2,7 +2,7 @@
 // LED panel) and in the browser (preview), so both always match.
 
 import { glyph, GLYPH_W, GLYPH_H, ADVANCE } from "./font5x7.mjs";
-import { compassWord, lookAngles } from "./geo.mjs";
+import { compassWord, distanceNm, bearingDeg, lookAngles } from "./geo.mjs";
 import { typeName } from "./names.mjs";
 import { routeCallsign, routeText } from "./routes.mjs";
 import { drawImage } from "./logo.mjs";
@@ -22,7 +22,7 @@ export const KIND_COLOR = {
   [KIND.FLYOVER]: COLORS.red, [KIND.MILITARY]: COLORS.red, [KIND.EMERGENCY]: COLORS.red,
   [KIND.IN_VIEW]: COLORS.green, [KIND.SOON]: COLORS.yellow, [KIND.CONTRAIL]: COLORS.cyan,
   [KIND.SECOND]: COLORS.blue, [KIND.AERO_CLUB]: COLORS.purple, [KIND.NOTABLE]: COLORS.amber,
-  [KIND.LANDING]: COLORS.blue,
+  [KIND.LANDING]: COLORS.blue, [KIND.OUTSIDE]: [255, 120, 30],
 };
 
 export class Canvas {
@@ -213,6 +213,39 @@ function drawWindowView(cv, x0, y0, S, view, wedge, c, trail, color, held = fals
   }
 }
 
+/**
+ * A top-down radar for aircraft outside the window: home in the middle, the
+ * edge at RADAR_NM, view.upDeg (the way you face when looking at the board)
+ * at the top. A square-root scale leaves room for close traffic; the inner
+ * ring is 5 nm. The window's directions are faintly shaded and a small tick
+ * marks north. The recent path is a fading trail, the dot is the aircraft.
+ */
+export const RADAR_NM = 20;
+function drawRadar(cv, cx, cy, r, view, ac, trail, color, held) {
+  const up = Number(view.upDeg) || 0;
+  const at = (brg, k) => { const a = ((brg - up) * Math.PI) / 180; return [cx + Math.sin(a) * k, cy - Math.cos(a) * k]; };
+  const dot = (brg, k, c) => { const [x, y] = at(brg, k); cv.set(Math.round(x), Math.round(y), c); };
+  const place = (lat, lon) => {
+    const nm = distanceNm(view.home.lat, view.home.lon, lat, lon);
+    return at(bearingDeg(view.home.lat, view.home.lon, lat, lon), Math.min(r - 1, r * Math.sqrt(nm / RADAR_NM)));
+  };
+  if (view.main) {
+    const [a, b] = view.main, span = ((b - a + 360) % 360) || 360;
+    if (span < 180) for (let t = 0; t <= span; t += 2) for (let k = 2; k < r; k += 0.5) dot(a + t, k, [10, 30, 14]);
+  }
+  const inner = r * Math.sqrt(5 / RADAR_NM);
+  for (let t = 0; t < 360; t += 3) { dot(t, r, COLORS.faint); if (t % 30 === 0) dot(t, inner, COLORS.faint); }
+  dot(0, r, COLORS.white);
+  cv.set(cx, cy, COLORS.dim);
+  const pts = (trail || []).map((p) => place(p.lat, p.lon));
+  for (let i = 1; i < pts.length; i++) {
+    const f = 0.35 + 0.5 * (i / (pts.length - 1));
+    cv.line(...pts[i - 1], ...pts[i], COLORS.white.map((v) => Math.round(v * f)));
+  }
+  const [x, y] = pts.length ? pts[pts.length - 1] : place(ac.lat, ac.lon);
+  cv.rect(Math.round(x) - 1, Math.round(y) - 1, 3, 3, held ? color.map((v) => Math.round(v * 0.5)) : color);
+}
+
 /** Countdown to a predicted arrival, given milliseconds remaining. */
 /** label: what is coming ("IN VIEW IN", "CONTRAIL IN"); at zero it becomes
  *  "ARRIVING NOW" or, for other labels, "<label without IN> NOW". */
@@ -258,7 +291,8 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
 
   // Row 1: callsign (large when it fits) and the tag.
   const tag = { [KIND.FLYOVER]: "MIL", [KIND.MILITARY]: "MIL", [KIND.EMERGENCY]: ac.squawk || "SOS",
-    [KIND.AERO_CLUB]: "CLUB", [KIND.NOTABLE]: "HEAVY", [KIND.CONTRAIL]: "HIGH", [KIND.LANDING]: "COS" }[c.kind];
+    [KIND.AERO_CLUB]: "CLUB", [KIND.NOTABLE]: "HEAVY", [KIND.CONTRAIL]: "HIGH", [KIND.LANDING]: "COS",
+    [KIND.OUTSIDE]: ["7500", "7600", "7700"].includes(ac.squawk) ? ac.squawk : (ac.dbFlags & 1) === 1 ? "MIL" : undefined }[c.kind];
   let tagW = 0;
   if (tag) {
     tagW = textWidth(tag) + 6;
@@ -304,8 +338,10 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   // window's picture sits on the side of the board where that window is.
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
   const wedge = second ? view.rare : view?.main;
-  if (view && wedge) drawWindowView(cv, PX, PY, S, view, wedge, c, trail, color, held);
-  const tx = onRight ? L : PX + S + 2;
+  const RADAR_R = 12;
+  if (c.outside && view) drawRadar(cv, L + RADAR_R, PY + RADAR_R - 1, RADAR_R, view, ac, trail, color, held);
+  else if (view && wedge) drawWindowView(cv, PX, PY, S, view, wedge, c, trail, color, held);
+  const tx = c.outside ? L + 2 * RADAR_R + 4 : onRight ? L : PX + S + 2;
   const tEnd = onRight ? PX - 2 : R + 1;              // text stops before the picture
   const besideLogo = Math.min(tEnd, rightEdge) - tx;  // rows next to the logo
   const rate = ac.baro_rate ?? ac.geom_rate;

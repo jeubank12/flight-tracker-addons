@@ -109,16 +109,16 @@ const KIND_CSS = {
   [KIND.FLYOVER]: "#ff2d23", [KIND.MILITARY]: "#ff2d23", [KIND.EMERGENCY]: "#ff2d23",
   [KIND.IN_VIEW]: "#46e15f", [KIND.SOON]: "#ffe13c", [KIND.CONTRAIL]: "#00cde1",
   [KIND.SECOND]: "#509bff", [KIND.AERO_CLUB]: "#be6eff", [KIND.NOTABLE]: "#ffa800",
-  [KIND.LANDING]: "#3a6db0", [KIND.IDLE]: "#26292e",
+  [KIND.LANDING]: "#3a6db0", [KIND.OUTSIDE]: "#ff781e", [KIND.IDLE]: "#26292e",
 };
 const KIND_LABEL = {
   [KIND.FLYOVER]: "USAFA flyover", [KIND.MILITARY]: "Military", [KIND.EMERGENCY]: "Emergency",
   [KIND.IN_VIEW]: "In view", [KIND.SOON]: "Coming into view", [KIND.CONTRAIL]: "Contrail",
   [KIND.SECOND]: "Second window", [KIND.AERO_CLUB]: "Aero club", [KIND.NOTABLE]: "Heavy",
-  [KIND.LANDING]: "Landing COS", [KIND.IDLE]: "Idle",
+  [KIND.LANDING]: "Landing COS", [KIND.OUTSIDE]: "Outside", [KIND.IDLE]: "Idle",
 };
 const FILTERS = {
-  any: (k) => k !== KIND.IDLE && k !== KIND.LANDING,
+  any: (k) => k !== KIND.IDLE && k !== KIND.OUTSIDE && k !== KIND.LANDING,
   military: (k) => k === KIND.MILITARY || k === KIND.FLYOVER || k === KIND.AERO_CLUB,
   "in-view": (k) => k === KIND.IN_VIEW || k === KIND.SOON,
   contrail: (k) => k === KIND.CONTRAIL,
@@ -236,7 +236,7 @@ function drawTimeline() {
   if (!snaps.length) return;
   const t0 = snaps[0].ts, t1 = Math.max(snaps[snaps.length - 1].ts, t0 + 1);
   // Priority so rare events stay visible when many snapshots share a pixel.
-  const prio = [KIND.IDLE, KIND.LANDING, KIND.SECOND, KIND.CONTRAIL, KIND.NOTABLE, KIND.SOON,
+  const prio = [KIND.IDLE, KIND.OUTSIDE, KIND.LANDING, KIND.SECOND, KIND.CONTRAIL, KIND.NOTABLE, KIND.SOON,
     KIND.IN_VIEW, KIND.AERO_CLUB, KIND.MILITARY, KIND.EMERGENCY, KIND.FLYOVER];
   const cols = new Array(w).fill(0);
   decisions.forEach((d, i) => {
@@ -421,7 +421,7 @@ window.addEventListener("resize", () => show(idx));
   $("legend").innerHTML = [
     [KIND.MILITARY, "Military / emergency"], [KIND.AERO_CLUB, "Aero club"], [KIND.IN_VIEW, "In view"],
     [KIND.SOON, "Coming into view"], [KIND.NOTABLE, "Heavy"], [KIND.CONTRAIL, "Contrail"],
-    [KIND.SECOND, "Second window"], [KIND.LANDING, "Landing COS"],
+    [KIND.SECOND, "Second window"], [KIND.LANDING, "Landing COS"], [KIND.OUTSIDE, "Outside (radar)"],
   ].map(([k, label]) => `<span><i style="background:${KIND_CSS[k]}"></i>${label}</span>`).join("")
     + `<span><i style="background:${FAST_CSS}"></i>Fast jet (top edge, replay only)</span>`;
   $("footnote").textContent = view

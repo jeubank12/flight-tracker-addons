@@ -166,33 +166,38 @@ export function sunEffect(view, look, altFt, ts) {
 }
 
 export function windowFor(view, look, ac = null, altFt = null, ts = null) {
-  if (!view || look.el > view.maxEl) return null;
+  if (!view || look.el > view.maxEl || !canSee(view, look, ac, altFt, ts)) return null;
+  if (inWedge(look.az, view.main)) return "main";
+  if (inWedge(look.az, view.rare)) return "rare";
+  return null;
+}
+
+/** Whether an aircraft could be seen in this direction with nothing but the
+ *  skyline in the way (no window): range, weather, sun, size and terrain. */
+export function canSee(view, look, ac = null, altFt = null, ts = null) {
   const sun = ac ? sunEffect(view, look, altFt, ts) : null;
   // A lit contrail shows out to its own range; everything else to view.maxNm.
-  if (look.nm > (sun === "lit" ? Math.max(view.maxNm, view.contrailNm ?? 35) : view.maxNm)) return null;
+  if (look.nm > (sun === "lit" ? Math.max(view.maxNm, view.contrailNm ?? 35) : view.maxNm)) return false;
   if (ac) {
     // Weather: nothing above the cloud deck, nothing beyond the visibility.
     if (view.wx) {
-      if (typeof altFt === "number" && altFt >= view.wx.ceilingMsl) return null;
-      if (look.nm > view.wx.visNm) return null;
+      if (typeof altFt === "number" && altFt >= view.wx.ceilingMsl) return false;
+      if (look.nm > view.wx.visNm) return false;
     }
-    if (sun === "glare") return null;
+    if (sun === "glare") return false;
     if (sun !== "lit") {
       // Too small (or, at night, too dim) to pick out at this distance. High
       // traffic away from the sun gets no pass for contrails: by day it must
       // also be high in the sky.
       const dark = ts && isDark(view.home, ts);
-      if (!dark && altFt >= HIGH_FT && look.el < (view.highMinEl ?? 20)) return null;
-      if (look.nm > seeRangeNm(view, ac, ts, look)) return null;
+      if (!dark && altFt >= HIGH_FT && look.el < (view.highMinEl ?? 20)) return false;
+      if (look.nm > seeRangeNm(view, ac, ts, look)) return false;
     }
   }
   // A measured skyline wins where it exists; elsewhere use the minimum angle.
   const sky = view.horizon?.[Math.round(look.az) % 360];
   const floor = typeof sky === "number" ? sky + (view.horizonMargin ?? 0.3) : view.minEl;
-  if (look.el < floor) return null;
-  if (inWedge(look.az, view.main)) return "main";
-  if (inWedge(look.az, view.rare)) return "rare";
-  return null;
+  return look.el >= floor;
 }
 
 export function compassWord(az) {
