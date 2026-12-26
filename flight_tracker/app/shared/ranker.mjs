@@ -141,7 +141,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
       else take(250 + look.el * 3 + (notable ? 80 : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
     }
   } else if (entersIn !== null) {
-    const high = entersLook && alt >= HIGH_FT;
+    const high = entersLook && alt >= HIGH_FT && !dark; // after dark it's a plane, not a contrail
     const s = (high ? 230 : 560) - entersIn * 0.5 + (notable ? 60 : 0);
     take(s, high ? KIND.CONTRAIL : KIND.SOON, `${high ? "CONTRAIL IN" : "IN VIEW IN"} ${Math.floor(entersIn / 60)}:${String(entersIn % 60).padStart(2, "0")}`,
       `enters the window in ${entersIn}s`);

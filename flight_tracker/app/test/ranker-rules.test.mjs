@@ -170,3 +170,14 @@ test("after dark, high traffic is seen by its lights at any height in the window
   assert.ok(lookAngles(view, p.lat, p.lon, p.alt_baro).el < 20, "control: low in the sky");
   assert.equal(scoreAircraft(p, view, night)?.kind, KIND.IN_VIEW);
 });
+
+test("after dark, a high plane about to enter the window counts down as a plane, not a contrail", () => {
+  const outside = (view.main[0] - 3 + 360) % 360;
+  const p = plane(home, outside, 9, { t: "B738", alt_baro: Math.round(ground + 25000), gs: 450, track: (outside + 90) % 360 });
+  const atNight = scoreAircraft(p, view, night);
+  assert.equal(atNight?.kind, KIND.SOON);
+  assert.match(atNight.status, /^IN VIEW IN /);
+  const byDay = scoreAircraft(p, view, day);
+  assert.equal(byDay?.kind, KIND.CONTRAIL, "control: by day it's a contrail countdown");
+  assert.match(byDay.status, /^CONTRAIL IN /);
+});
