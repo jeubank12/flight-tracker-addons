@@ -79,6 +79,13 @@ globals:
   - id: last_fetch_ok_ms
     type: uint32_t
     initial_value: "0"
+  # What the panels are set to now, and the estimated draw of the whole board.
+  - id: brightness_now
+    type: int
+    initial_value: "-1"
+  - id: power_w
+    type: float
+    initial_value: "0"
 
 interval:
   - interval: 5s
@@ -121,20 +128,34 @@ display:
     oe_pin: GPIO2
     clk_pin: GPIO41
     clock_phase: false
-    brightness: 128
+    brightness: 32
     double_buffer: true
     update_interval: 1s
     lambda: |-
-      auto put = [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) { it.draw_pixel_at(x, y, Color(r, g, b)); };
+      // Adds up the light each picture asks for, then sets the brightness to
+      // stay within Max watts. Runs before the new picture is shown.
+      auto draw = [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) { it.draw_pixel_at(x, y, Color(r, g, b)); };
+      ftb::Metered<decltype(draw)> put(draw);
+      auto finish = [&]() {
+        float want = id(brightness).state, cap = id(max_watts).state;
+        int b = ftb::limit_brightness(put.share(), std::isnan(want) ? 128 : (int) want, std::isnan(cap) ? 20.0f : cap);
+        id(power_w) = ftb::estimate_w(put.share(), b);
+        if (b != id(brightness_now)) {
+          id(brightness_now) = b;
+          id(matrix).set_brightness(b);
+        }
+      };
       auto t = id(clock_src).now();
       if (!t.is_valid()) {
         ftb::connecting(put);
+        finish();
         return;
       }
       struct timeval tv;
       gettimeofday(&tv, nullptr);
       int64_t now_ms = (int64_t) tv.tv_sec * 1000 + tv.tv_usec / 1000;
       ftb::composite(&ftb::current_frame(), now_ms, t.hour, t.minute, put);
+      finish();
 
 # Controls in Home Assistant.
 number:
@@ -148,14 +169,19 @@ number:
     initial_value: 128
     restore_value: true
     optimistic: true
-    on_value:
-      - if:
-          condition:
-            switch.is_on: display_on
-          then:
-            - hub75.set_brightness:
-                id: matrix
-                brightness: !lambda "return (int) x;"
+  # The most the whole board may draw, ESP32 included. Pictures that would need
+  # more are dimmed to fit. Set it below what the power supply can deliver.
+  - platform: template
+    name: Max watts
+    id: max_watts
+    icon: mdi:flash-alert
+    unit_of_measurement: W
+    min_value: 5
+    max_value: 45
+    step: 1
+    initial_value: 20
+    restore_value: true
+    optimistic: true
 
 switch:
   - platform: template
@@ -165,15 +191,27 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
     turn_on_action:
+      # Wake the panels dim; the next redraw (within a second) sets the real level.
+      - lambda: "id(brightness_now) = -1;"
       - hub75.set_brightness:
           id: matrix
-          brightness: !lambda "return (int) id(brightness).state;"
+          brightness: 5
     turn_off_action:
       - hub75.set_brightness:
           id: matrix
           brightness: 0
+      - lambda: "id(power_w) = ftb::estimate_w(0, 0);"
 
 sensor:
+  - platform: template
+    name: Estimated power
+    icon: mdi:flash
+    device_class: power
+    state_class: measurement
+    unit_of_measurement: W
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: "return id(power_w);"
   - platform: template
     name: Feed age
     id: feed_age

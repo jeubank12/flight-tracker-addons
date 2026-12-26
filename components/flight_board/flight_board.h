@@ -194,6 +194,66 @@ template<class Put> void connecting(Put &put) {
   draw_live(put, msg, 0, 0, 0, 0, DIM);
 }
 
+// ---------- power limit ----------
+//
+// An estimate of what the whole board draws, and the brightness that keeps it
+// under a limit. The panels' share follows how much light the picture asks
+// for: each channel value goes through the driver's CIE 1931 curve, times the
+// brightness duty. The ESP32 and the panels' own electronics are counted
+// first, as a fixed amount. An estimate, not a measurement: adjust the numbers
+// to a watt meter.
+struct PowerModel {
+  float white_w = 40.0f;  // both panels, full white at full brightness
+  float idle_w = 1.0f;    // both panels showing black
+  float esp_w = 2.0f;     // the ESP32 board, allowing for Wi-Fi bursts
+};
+constexpr int MIN_BRIGHTNESS = 5;
+
+/** The light (0..1) the driver puts out for a channel value (CIE 1931). */
+inline float light(uint8_t v) {
+  static float lut[256];
+  static bool ready = false;
+  if (!ready) {
+    for (int i = 0; i < 256; i++) {
+      float l = i * 100.0f / 255.0f;
+      lut[i] = l <= 8.0f ? l / 902.3f : powf((l + 16.0f) / 116.0f, 3.0f);
+    }
+    ready = true;
+  }
+  return lut[v];
+}
+
+/** Passes pixels on to `put`, adding up the light they ask for. */
+template<class Put> struct Metered {
+  Put &put;
+  float sum = 0;
+  explicit Metered(Put &p) : put(p) {}
+  void operator()(int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+    sum += light(r) + light(g) + light(b);
+    put(x, y, r, g, b);
+  }
+  /** Share of full white, 0..1. */
+  float share() const { return sum / (3.0f * W * H); }
+};
+
+/** Watts for a picture (its share of full white) at a brightness of 0-255. */
+inline float estimate_w(float share, int brightness, const PowerModel &m = PowerModel()) {
+  float b = brightness;
+  // The driver lifts low brightness a little: 1 acts as 9, 128 and 255 are unchanged.
+  float duty = b <= 0 ? 0 : (b + 8.0f * (128.0f - b) * (255.0f - b) / (127.0f * 254.0f)) / 255.0f;
+  return m.esp_w + m.idle_w + m.white_w * share * duty;
+}
+
+/** The brightness to use: `want`, or the highest step of 5 that stays within
+ *  max_w (steps, so a changing clock digit doesn't make the board shimmer). */
+inline int limit_brightness(float share, int want, float max_w, const PowerModel &m = PowerModel()) {
+  if (want <= 0) return 0;
+  if (estimate_w(share, want, m) <= max_w) return want;
+  int b = (want - 1) / 5 * 5;
+  while (b > MIN_BRIGHTNESS && estimate_w(share, b, m) > max_w) b -= 5;
+  return b < MIN_BRIGHTNESS ? MIN_BRIGHTNESS : b;
+}
+
 #ifdef ESP_PLATFORM
 /** The feed URL with the board's health attached (uptime, last reset reason,
  *  free memory), which the add-on uses to log restarts. */
