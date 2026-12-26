@@ -138,7 +138,7 @@ display:
       ftb::Metered<decltype(draw)> put(draw);
       auto finish = [&]() {
         float want = id(brightness).state, cap = id(max_watts).state;
-        int b = ftb::limit_brightness(put.share(), std::isnan(want) ? 128 : (int) want, std::isnan(cap) ? 20.0f : cap);
+        int b = ftb::limit_brightness(put.share(), std::isnan(want) ? 128 : (int) want, std::isnan(cap) ? 10.0f : cap);
         id(power_w) = ftb::estimate_w(put.share(), b);
         if (b != id(brightness_now)) {
           id(brightness_now) = b;
@@ -179,7 +179,7 @@ number:
     min_value: 5
     max_value: 45
     step: 1
-    initial_value: 20
+    initial_value: 10
     restore_value: true
     optimistic: true
 
