@@ -10,6 +10,18 @@
 
 import { distanceNm, bearingDeg } from "./geo.mjs";
 
+// Major airlines whose callsign number is the ticket number, so it can be shown
+// with the two-letter code. Regionals (SkyWest) stay as sent: the callsign
+// doesn't say which airline they are flying for.
+const TICKET_CODES = { AAL: "AA", ASA: "AS", DAL: "DL", SWA: "WN", UAL: "UA" };
+
+/** The flight number to show for a callsign. Anything but digits after the
+ *  airline code (ASA12K) may not match a ticket, so it is left alone. */
+export const flightLabel = (callsign) => {
+  const m = /^([A-Z]{3})0*([1-9]\d*)$/.exec(callsign);
+  return m && TICKET_CODES[m[1]] ? TICKET_CODES[m[1]] + m[2] : callsign;
+};
+
 /** Airline-style callsigns (three letters, then a digit) are worth a lookup;
  *  registrations (N123AB) and military callsigns mostly aren't in the data. */
 export const routeCallsign = (flight) => {

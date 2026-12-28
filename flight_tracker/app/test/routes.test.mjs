@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routeCallsign, currentLeg, routeText, stopsFromAdsbdb } from "../shared/routes.mjs";
+import { flightLabel, routeCallsign, currentLeg, routeText, stopsFromAdsbdb } from "../shared/routes.mjs";
 import { SnapshotStream, buildSnapshots } from "../shared/snapshots.mjs";
 import { render, W, textWidth } from "../shared/board.mjs";
 import { travel } from "../shared/geo.mjs";
@@ -10,6 +10,12 @@ const COS = { iata: "COS", icao: "KCOS", city: "Colorado Springs", lat: 38.8058,
 const PHX = { iata: "PHX", icao: "KPHX", city: "Phoenix", lat: 33.4343, lon: -112.0116 };
 const MDW = { iata: "MDW", icao: "KMDW", city: "Chicago", lat: 41.7868, lon: -87.7522 };
 const fits = (t) => textWidth(t) <= W;
+
+test("major airlines show their ticket flight number", () => {
+  for (const [cs, shown] of [["AAL949", "AA949"], ["ASA12", "AS12"], ["DAL0405", "DL405"], ["SWA1290", "WN1290"], ["UAL2425", "UA2425"]])
+    assert.equal(flightLabel(cs), shown);
+  for (const cs of ["SKW5400", "ROU8VK", "UAL12K", "N467WN", "AAL", ""]) assert.equal(flightLabel(cs), cs);
+});
 
 test("only airline-style callsigns are looked up", () => {
   assert.equal(routeCallsign("SWA1316 "), "SWA1316");

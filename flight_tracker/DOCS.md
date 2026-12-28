@@ -96,6 +96,12 @@ so a route only shows when the aircraft is near the leg it claims to be flying
 and heading, climbing or descending the right way for it. Other aircraft leave
 the line empty.
 
+## Flight numbers
+
+Alaska, American, Delta, Southwest and United show the two-letter ticket number
+(`AA949` for callsign `AAL949`) when the rest of the callsign is digits. Every
+other flight shows its callsign as the plane sends it.
+
 ## Airline logos
 
 Put PNG files named by the airline's three-letter ICAO code (the start of its

@@ -4,7 +4,7 @@
 import { glyph, GLYPH_W, GLYPH_H, ADVANCE } from "./font5x7.mjs";
 import { compassWord, distanceNm, bearingDeg, lookAngles } from "./geo.mjs";
 import { typeName } from "./names.mjs";
-import { routeCallsign, routeText } from "./routes.mjs";
+import { flightLabel, routeCallsign, routeText } from "./routes.mjs";
 import { drawImage } from "./logo.mjs";
 import { classOf, drawSilhouette } from "./silhouettes.mjs";
 const SILHOUETTE_COLOR = [175, 175, 170];
@@ -287,7 +287,7 @@ export const MARGIN = 2;
 export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null) {
   const ac = c.ac;
   const color = KIND_COLOR[c.kind] || COLORS.white;
-  const callsign = (ac.flight || ac.r || ac.hex || "").toUpperCase();
+  const callsign = flightLabel((ac.flight || ac.r || ac.hex || "").trim().toUpperCase());
   const L = MARGIN, R = W - 1 - MARGIN; // first and last usable columns
 
   // Row 1: callsign (large when it fits) and the tag.
