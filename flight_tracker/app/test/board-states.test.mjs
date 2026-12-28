@@ -2,7 +2,7 @@
 // through the same render() the board uses, with a fuzzed observer.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { render, COLORS, KIND_COLOR, W, H, MARGIN } from "../shared/board.mjs";
+import { render, COLORS, KIND_COLOR, W, H, MARGIN, countdownText, textWidth } from "../shared/board.mjs";
 import { KIND } from "../shared/ranker.mjs";
 import { lookAngles } from "../shared/geo.mjs";
 import { rng, makeWorld, at, SEED } from "./helpers.mjs";
@@ -123,8 +123,8 @@ test("the arrival countdown ticks with the clock, not with the polls", async () 
   assert.equal(countdownText(44_200), "IN VIEW IN 0:45", "rounds up: never shows 0:00 early");
   assert.equal(countdownText(61_000), "IN VIEW IN 1:01");
   assert.equal(countdownText(0), "ARRIVING NOW");
-  assert.equal(countdownText(45_000, "CONTRAIL IN"), "CONTRAIL IN 0:45");
-  assert.equal(countdownText(0, "CONTRAIL IN"), "CONTRAIL NOW");
+  assert.equal(countdownText(45_000, "CONTRAIL"), "CONTRAIL 0:45");
+  assert.equal(countdownText(0, "CONTRAIL"), "CONTRAIL NOW");
   // A card predicted to arrive in 45 s, drawn 3 s and 13 s after its data.
   const c = { hex: "abc123", ac: { hex: "abc123", flight: "TST1", t: "B738", alt_baro: 9000, gs: 250, track: 0 },
     kind: KIND.SOON, score: 500, alt: 9000, dCos: 10, look: null, reasons: [], win: null, entersLook: null,
@@ -154,4 +154,13 @@ test("a predicted arrival that is already within the window's span shows a dim d
     status: "IN VIEW IN 0:30", countdownTo: ts + 30_000 };
   const buf = render({ ts, chosen: c }, view, "UTC", null);
   assert.equal(countInFrame(buf, KIND_COLOR[KIND.SOON]), 0, "no full-brightness arrow inside the window");
+});
+
+test("every countdown fits whole beside the widest clock", () => {
+  // The room the board leaves for the status line: see drawLive.
+  const room = W - textWidth("12:59") - 4 - 2 * MARGIN;
+  for (const label of ["IN VIEW IN", "CONTRAIL"]) for (const ms of [0, 45_000, 599_000]) {
+    const s = countdownText(ms, label);
+    assert.ok(textWidth(s) <= room, `"${s}" is ${textWidth(s)} px, room for ${room}`);
+  }
 });

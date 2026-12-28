@@ -247,7 +247,7 @@ function drawRadar(cv, cx, cy, r, view, ac, trail, color, held) {
 }
 
 /** Countdown to a predicted arrival, given milliseconds remaining. */
-/** label: what is coming ("IN VIEW IN", "CONTRAIL IN"); at zero it becomes
+/** label: what is coming ("IN VIEW IN", "CONTRAIL"); at zero it becomes
  *  "ARRIVING NOW" or, for other labels, "<label without IN> NOW". */
 export function countdownText(ms, label = "IN VIEW IN") {
   const s = Math.ceil(ms / 1000);

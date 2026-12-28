@@ -179,5 +179,5 @@ test("after dark, a high plane about to enter the window counts down as a plane,
   assert.match(atNight.status, /^IN VIEW IN /);
   const byDay = scoreAircraft(p, view, day);
   assert.equal(byDay?.kind, KIND.CONTRAIL, "control: by day it's a contrail countdown");
-  assert.match(byDay.status, /^CONTRAIL IN /);
+  assert.match(byDay.status, /^CONTRAIL \d/);
 });
