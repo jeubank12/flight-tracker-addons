@@ -146,7 +146,8 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
     take(s, high ? KIND.CONTRAIL : KIND.SOON, `${high ? "CONTRAIL" : "IN VIEW IN"} ${Math.floor(entersIn / 60)}:${String(entersIn % 60).padStart(2, "0")}`,
       `enters the window in ${entersIn}s`);
   } else if (win === "rare") {
-    take(alt < HIGH_FT ? 240 : 120, KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
+    // Up high only a trail lit by the sun is easy to spot from there.
+    take(alt < HIGH_FT || sun === "lit" ? 240 : 120, KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
   }
 
   if (civilMil && (win || dUsafa < 5)) take(320, KIND.AERO_CLUB, "AERO CLUB", "military-flagged civil aircraft nearby");
@@ -208,21 +209,28 @@ export function scoreOutside(ac, view, ts = null) {
     dUsafa: distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon), dCos: distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) };
 }
 
-/** Pick the outside card: the best score seen on two polls in a row, with the
- *  same dwell, margin and (shorter) grace as window cards so it doesn't blink. */
+/** Whether an aircraft will still be visible outside `s` seconds from now. */
+function staysOutside(c, view, ts, s) {
+  const p = predict(c.ac, c.alt, s);
+  return !p || scoreOutside({ ...c.ac, lat: p.lat, lon: p.lon, alt_geom: p.alt }, view, ts + s * 1000) !== null;
+}
+
+/** Pick the outside card: the best score seen on two polls in a row that will
+ *  still be visible in a minute. It then stays: only a much better aircraft
+ *  replaces it, and not soon. */
 function decideOutside(snapshot, view, prev, t) {
   const ts = snapshot.ts;
   const list = (snapshot.ac || []).map((ac) => scoreOutside(ac, view, ts)).filter(Boolean).sort((a, b) => b.score - a.score);
   const streaks = {};
   for (const c of list) streaks[c.hex] = (prev?.outsideStreaks?.[c.hex] ?? 0) + 1;
-  const leader = list.find((c) => streaks[c.hex] >= t.confirmPolls) ?? null;
+  const leader = list.find((c) => streaks[c.hex] >= t.confirmPolls && staysOutside(c, view, ts, t.outsideOutlookS)) ?? null;
   const was = prev?.chosen?.outside ? prev : null;
   let chosen = leader, held = false, lastQualified = leader ? ts : null, why = "nothing for the window: best of what's visible outside";
   if (was) {
     const cur = list.find((c) => c.hex === was.chosen.hex);
     const dwell = ts - was.since;
     if (cur) {
-      const beaten = leader && leader.hex !== cur.hex && dwell >= t.minDwellMs &&
+      const beaten = leader && leader.hex !== cur.hex && dwell >= t.outsideDwellMs &&
         leader.score - cur.score >= Math.max(t.switchMargin, cur.score * t.switchRatio);
       if (!beaten) { chosen = cur; lastQualified = ts; }
     } else if (!leader && ts - was.lastQualified <= t.outsideGraceMs) {
@@ -235,9 +243,13 @@ function decideOutside(snapshot, view, prev, t) {
 
 export const DEFAULT_TUNING = {
   outsideGraceMs: 20_000, // keep an outside card this long after it can't be seen
+  outsideDwellMs: 90_000, // ...and this long before a better outside aircraft can take over
+  outsideOutlookS: 60,    // an outside card must stay visible this much longer to be shown
+  outsideHoldMs: 45_000,  // a countdown to the window waits until an outside card has had this long
   minScore: 140,       // below this, nothing deserves the board
   graceMs: 45_000,     // keep a card this long after it stops qualifying
-  minDwellMs: 20_000,  // no challenger can replace a card shown for less than this
+  minDwellMs: 40_000,  // a card that still qualifies is shown at least this long...
+  minDwellUrgentMs: 20_000, // ...or this long, when a flyover, an emergency or (over a countdown) a visible aircraft comes up
   switchMargin: 60,    // a challenger must beat the current card by this many points...
   switchRatio: 0.15,
   heldYieldMs: 20_000, // a held card yields to any qualifying aircraft after this long
@@ -310,13 +322,15 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
         const ahead = leader.score - current.score;
         // A prediction never displaces an aircraft that is actually visible.
         const predictionOverVisible = qualifies && current.win && leader.kind === KIND.SOON;
-        if (dwell >= t.minDwellMs && ahead >= needed && !predictionOverVisible) {
+        const urgent = !qualifies || t.confirmKinds.includes(leader.kind) || (leader.win === "main" && current.win !== "main");
+        const minDwell = urgent ? Math.min(t.minDwellUrgentMs, t.minDwellMs) : t.minDwellMs;
+        if (dwell >= minDwell && ahead >= needed && !predictionOverVisible) {
           chosen = leader; lastQualified = ts; held = false;
           why = qualifies ? `switched: ${leader.ac.flight || leader.hex} is ${ahead} points ahead`
             : `switched: ${leader.ac.flight || leader.hex} replaces a card whose aircraft left`;
         } else if (qualifies) {
           why = `kept (${leader.ac.flight || leader.hex} only ${ahead} ahead` +
-            `${dwell < t.minDwellMs ? `, current shown ${Math.round(dwell / 1000)}s < ${t.minDwellMs / 1000}s` : ""})`;
+            `${dwell < minDwell ? `, current shown ${Math.round(dwell / 1000)}s < ${minDwell / 1000}s` : ""})`;
         }
       }
     }
@@ -325,7 +339,14 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
   if (view?.outside) {
     const o = decideOutside(snapshot, view, prevAny, t);
     outsideStreaks = o.streaks;
-    if (!chosen && o.chosen) {
+    const was = prevAny?.chosen?.outside ? prevAny : null;
+    const staying = was && o.chosen?.hex === was.chosen.hex;
+    // Something visible in the window takes over at once. A mere countdown lets
+    // the outside card finish its minimum time, and a new outside card isn't
+    // started while an aircraft for the window is about to be confirmed.
+    const wait = chosen?.countdownTo && staying && ts - was.since < t.outsideHoldMs;
+    const pending = !chosen && !staying && cands.some((c) => c.score >= t.minScore);
+    if ((!chosen && !pending || wait) && o.chosen) {
       ({ chosen, held, lastQualified, why } = o);
       const top = o.list.slice(0, 4);
       shown = [...top, ...cands.filter((c) => !top.some((x) => x.hex === c.hex))].slice(0, 8);

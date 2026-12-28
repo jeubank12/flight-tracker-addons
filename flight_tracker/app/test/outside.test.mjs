@@ -43,7 +43,9 @@ test("with outside cards on, every window decision is unchanged", () => {
   const pass = (v) => { let d = null; return snaps.map((s) => (d = decide(s, v, d))); };
   const a = pass(base), b = pass(view);
   a.forEach((d, i) => {
-    if (d.chosen) assert.deepEqual([b[i].chosen.hex, b[i].chosen.kind, b[i].why, b[i].held], [d.chosen.hex, d.chosen.kind, d.why, d.held]);
+    // The one exception: a countdown may wait for an outside card's minimum time.
+    if (b[i].chosen?.kind === KIND.OUTSIDE && d.chosen?.countdownTo) assert.ok(b[i].ts - b[i].since < 45_000);
+    else if (d.chosen) assert.deepEqual([b[i].chosen.hex, b[i].chosen.kind, b[i].why, b[i].held], [d.chosen.hex, d.chosen.kind, d.why, d.held]);
     else assert.ok(!b[i].chosen || b[i].chosen.kind === KIND.OUTSIDE);
   });
 });
@@ -59,4 +61,33 @@ test("radar: the plane sits at the top when it is in the direction the board fac
   };
   assert.ok(find(behind) < 37, "ahead is up");
   assert.ok(find(mid) > 41, "behind is down");
+});
+
+test("an outside card isn't started for an aircraft about to go out of sight", () => {
+  const leaving = at(behind, 8, { gs: 480, track: behind, alt_baro: Math.round(ground + 5000) });
+  assert.ok(scoreOutside(leaving, view, day), "control: visible now");
+  assert.equal(run([[leaving], [leaving], [leaving]]).at(-1).chosen, null);
+});
+
+test("a countdown to the window waits for a new outside card; a visible aircraft doesn't", () => {
+  const out = at(behind, 3), soon = at((view.main[0] - 12 + 360) % 360, 6, { hex: "soon", track: mid, gs: 200 });
+  const start = decide({ ts: day, ac: [soon] }, view, null).candidates.find((c) => c.hex === "soon");
+  if (!start?.countdownTo) return; // this random window doesn't give a countdown here
+  const ds = run([[out], [out], ...Array(8).fill([out, soon])]);
+  const shown = ds.map((d) => d.chosen?.hex ?? null);
+  assert.equal(shown[3], out.hex, "not yet");
+  assert.equal(shown.at(-1), "soon", "once the outside card has had its time");
+});
+
+test("a sunlit contrail in the second window is worth the board", async () => {
+  const { sunPosition } = await import("../shared/sun.mjs");
+  const ts = timeWhere(home, (el) => el > 12 && el < 40);
+  const sun = sunPosition(home.lat, home.lon, ts);
+  const v = { ...view, main: [(sun.az + 100) % 360, (sun.az + 120) % 360], rare: [(sun.az + 345) % 360, (sun.az + 15) % 360], contrailFloorFt: 26000, contrailSunDeg: 50, contrailNm: 35, sunDeg: 25 };
+  const trail = plane(home, sun.az, 20, { hex: "trail", t: "C680", alt_baro: 34000, gs: 450, track: (sun.az + 90) % 360 });
+  const over = plane(home, (sun.az + 180) % 360, 3, { hex: "over", t: "A321", alt_baro: 34000, gs: 60, track: sun.az });
+  let d = null;
+  for (let i = 0; i < 3; i++) d = decide({ ts: ts + i * 10_000, ac: [trail, over] }, v, d);
+  assert.equal(d.chosen?.hex, "trail");
+  assert.equal(d.chosen.kind, KIND.SECOND);
 });
