@@ -1,11 +1,10 @@
 // Looks up flight routes (origin, stops, destination) for airline callsigns
-// and writes them into the recordings as "route" records. Once per callsign
-// per local day; unknown callsigns are recorded too (empty stops) so they
-// aren't asked again. Two sources: the VRS standing data (`stops`), then
-// adsbdb (`alt`), which fills some of the gaps; the board shows the first one
-// that fits what the aircraft is doing. What one source answers is recorded
-// even when the other fails; a failed source is asked again later.
-import { routeCallsign, stopsFromAdsbdb } from "./shared/routes.mjs";
+// and writes them into the recordings as "route" records, once per callsign per
+// local day. Two sources: the VRS standing data (`stops`), and only when none
+// of its legs fits the aircraft, adsbdb (`alt`). Unknown callsigns are recorded
+// too (empty stops) so they aren't asked again; a failed source is asked again
+// later.
+import { routeCallsign, currentLeg, stopsFromAdsbdb } from "./shared/routes.mjs";
 import { createStandingRoutes } from "./standingroutes.mjs";
 
 const GAP_MS = 1500;          // between requests
@@ -41,46 +40,52 @@ export function createRouteLookup({ append, userAgent, dayOf, log = () => {}, ba
   }
   const names = (stops) => stops.map((s) => s.iata || s.icao).join(" > ") || "unknown";
 
-  const done = new Map();   // `${day}|${callsign}` -> true (recorded) or retry-after time
-  const queue = [];
-  const fails = new Map(); // key -> failed attempts today
+  // key (`${day}|${callsign}`) -> what each source has answered today (null: not
+  // asked yet, or it failed). A route keeps all its stops, so the later legs of
+  // the same flight number are matched from here without asking again.
+  const cache = new Map();
+  const wait = new Map();   // key -> not before this time (in flight, or retrying)
+  const fails = new Map();  // key -> failed attempts today
   const recorded = new Map(); // key -> the answer last recorded, so retries don't repeat it
+  const queue = [];
   let busy = false;
+
+  const fits = (stops, ac) => currentLeg({ stops }, ac) !== null;
+  /** Whether there's nothing more to ask for this aircraft. */
+  const answered = (s, ac) => !!s?.stops && (s.alt !== null || fits(s.stops, ac));
+  const answer = (s) => ({ stops: s.stops ?? [], ...(s.alt?.length ? { alt: s.alt } : {}),
+    ...(s.stops ? {} : { noMain: true }), ...(s.alt ? { altAsked: true } : {}) });
 
   async function work() {
     if (busy) return;
     busy = true;
     try {
       while (queue.length) {
-        const cs = queue.shift();
+        const { cs, ac } = queue.shift();
         const key = `${dayOf(now())}|${cs}`;
-        try {
-          const [a, b] = await Promise.allSettled([standing(cs), adsbdb(cs)]);
-          if (a.status === "fulfilled" || b.status === "fulfilled") {
-            const stops = a.value ?? [], alt = b.value ?? [];
-            // partial: a source is still to be asked (see restore).
-            const partial = a.status === "rejected" || b.status === "rejected";
-            const answer = JSON.stringify([stops, alt, partial]);
-            if (recorded.get(key) !== answer) {
-              recorded.set(key, answer);
-              append({ ts: now(), kind: "route", callsign: cs, stops, ...(alt.length ? { alt } : {}), ...(partial ? { partial } : {}) });
-              log(`route: ${cs} ${names(stops)}${alt.length ? ` (adsbdb: ${names(alt)})` : ""}`);
-            }
+        const s = { stops: null, alt: null, ...cache.get(key) };
+        const errors = [];
+        if (!s.stops) await standing(cs).then((x) => { s.stops = x; }, (e) => errors.push(e));
+        // The second source is only asked when the first has no leg that fits.
+        if (!s.alt && !(s.stops && fits(s.stops, ac))) await adsbdb(cs).then((x) => { s.alt = x; }, (e) => errors.push(e));
+        if (s.stops || s.alt) {
+          cache.set(key, s);
+          const a = answer(s), text = JSON.stringify(a);
+          if (recorded.get(key) !== text) {
+            recorded.set(key, text);
+            append({ ts: now(), kind: "route", callsign: cs, ...a });
+            log(`route: ${cs} ${names(a.stops)}${a.alt ? ` (adsbdb: ${names(a.alt)})` : ""}`);
           }
-          const failed = [a, b].find((r) => r.status === "rejected");
-          if (failed) throw failed.reason;
-          done.set(key, true);
-        } catch (e) {
-          if (e instanceof Paused) { // ask again once the pause is over
-            done.set(key, pausedUntil);
-            continue;
-          }
+        }
+        const error = errors.find((e) => !(e instanceof Paused));
+        if (error) {
           const n = (fails.get(key) || 0) + 1;
           fails.set(key, n);
-          const wait = RETRY_MS[Math.min(n, RETRY_MS.length) - 1];
-          done.set(key, now() + wait);
-          log(`route: ${cs}: ${e.message}; will retry in ${Math.round(wait / 1000)}s`);
-        }
+          const ms = RETRY_MS[Math.min(n, RETRY_MS.length) - 1];
+          wait.set(key, now() + ms);
+          log(`route: ${cs}: ${error.message}; will retry in ${Math.round(ms / 1000)}s`);
+        } else if (errors.length) wait.set(key, pausedUntil); // ask again once the pause is over
+        else wait.delete(key);
         await new Promise((r) => setTimeout(r, GAP_MS));
       }
     } finally {
@@ -89,28 +94,26 @@ export function createRouteLookup({ append, userAgent, dayOf, log = () => {}, ba
   }
 
   return {
-    /** Take in today's route records from before a restart. Returns them, and
-     *  doesn't ask again for those both sources answered. */
+    /** Take in today's route records from before a restart, and return them. */
     restore(records) {
       const today = dayOf(now());
       const kept = records.filter((r) => r.kind === "route" && r.callsign && dayOf(r.ts) === today);
       for (const r of kept) {
-        const key = `${today}|${r.callsign}`;
-        recorded.set(key, JSON.stringify([r.stops ?? [], r.alt ?? [], !!r.partial]));
-        if (r.partial) done.delete(key);
-        else done.set(key, true);
+        const s = { stops: r.noMain ? null : r.stops ?? [], alt: r.altAsked || r.alt?.length ? r.alt ?? [] : null };
+        cache.set(`${today}|${r.callsign}`, s);
+        recorded.set(`${today}|${r.callsign}`, JSON.stringify(answer(s)));
       }
       return kept;
     },
-    /** Ask for a callsign's route (ignored if not airline-style or already known today). */
-    want(flight) {
+    /** Ask for a callsign's route (ignored if not airline-style, or if what is
+     *  known already serves the aircraft where it is now). */
+    want(flight, ac) {
       const cs = routeCallsign(flight);
       if (!cs) return;
       const key = `${dayOf(now())}|${cs}`;
-      const d = done.get(key);
-      if (d === true || (typeof d === "number" && now() < d) || queue.includes(cs)) return;
-      done.set(key, now() + 60_000); // in flight
-      queue.push(cs);
+      if (answered(cache.get(key), ac) || now() < (wait.get(key) ?? 0) || queue.some((q) => q.cs === cs)) return;
+      wait.set(key, now() + 60_000); // in flight
+      queue.push({ cs, ac });
       work();
     },
   };

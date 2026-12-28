@@ -698,8 +698,8 @@ export async function main() {
     // Routes for the card on the board and the ones likely to be next.
     if (rec.kind === "point" && routesReady) {
       const d = board.decision();
-      if (d?.chosen) routes.want(d.chosen.ac?.flight);
-      for (const c of d?.candidates || []) if (c.score >= 140) routes.want(c.ac?.flight);
+      if (d?.chosen) routes.want(d.chosen.ac?.flight, d.chosen.ac);
+      for (const c of d?.candidates || []) if (c.score >= 140) routes.want(c.ac?.flight, c.ac);
     }
   };
   const routes = createRouteLookup({

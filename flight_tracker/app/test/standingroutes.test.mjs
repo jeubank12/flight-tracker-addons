@@ -89,16 +89,34 @@ test("a failing second source is paused for every flight, and repeats aren't rec
   assert.equal(asked, 4, "asked again after the pause");
 });
 
-test("routes from before a restart are reused, unless a source was still to be asked", async (t) => {
+test("routes from before a restart are reused, unless the second source may still be needed", async (t) => {
   let asked = 0;
   const url = await serve(t, (q, r) => { asked++; r.writeHead(404); r.end(); });
   const lookup = createRouteLookup({ append: () => {}, userAgent: () => "test", dayOf: () => "d", baseUrl: url, standingUrl: url });
-  const rec = (callsign, o = {}) => ({ ts: 1, kind: "route", callsign, stops: [], ...o });
-  assert.equal(lookup.restore([rec("SWA1290"), rec("UAL1", { partial: true }), { ts: 1, kind: "point", ac: [] }]).length, 2);
+  const rec = (callsign, o = {}) => ({ ts: 1, kind: "route", callsign, stops: [], altAsked: true, ...o });
+  assert.equal(lookup.restore([rec("SWA1290"), rec("UAL1", { altAsked: false }), { ts: 1, kind: "point", ac: [] }]).length, 2);
   lookup.want("SWA1290");
   await new Promise((ok) => setTimeout(ok, 300));
   assert.equal(asked, 0, "already answered");
   lookup.want("UAL1");
   await new Promise((ok) => setTimeout(ok, 300));
   assert.ok(asked > 0, "asked again");
+});
+
+test("the second source is asked only when no leg of the first fits; later legs come from the cache", async (t) => {
+  let asked = 0;
+  const hits = [], out = [];
+  const url = await serve(t, (q, r) => { asked++; r.writeHead(404); r.end(); });
+  const lookup = createRouteLookup({ append: (r) => out.push(r), userAgent: () => "test", dayOf: () => "d", baseUrl: url, standingUrl: await serve(t, files(hits)) });
+  const settle = () => new Promise((ok) => setTimeout(ok, 1800));
+  // SWA1290 flies Las Vegas - Colorado Springs - Denver.
+  lookup.want("SWA1290", { lat: 37.5, lon: -109.5, track: 75 }); await settle();
+  assert.equal(asked, 0, "first leg fits");
+  const fetched = hits.length;
+  lookup.want("SWA1290", { lat: 39.3, lon: -104.7, track: 0, baro_rate: 1500 }); await settle();
+  assert.deepEqual([asked, hits.length, out.length], [0, fetched, 1], "second leg: from the cache");
+  const elsewhere = { lat: 30, lon: -85, track: 90 };
+  lookup.want("SWA1290", elsewhere); await settle();
+  lookup.want("SWA1290", elsewhere); await settle();
+  assert.equal(asked, 1, "nothing fits: asked, once");
 });
