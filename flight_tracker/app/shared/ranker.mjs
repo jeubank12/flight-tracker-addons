@@ -250,6 +250,7 @@ export const DEFAULT_TUNING = {
   outsideHoldMs: 45_000,  // a countdown to the window waits until an outside card has had this long
   minScore: 140,       // below this, nothing deserves the board
   graceMs: 45_000,     // keep a card this long after it stops qualifying
+  trailGraceMs: 90_000, // ...or this long for a contrail, which outlasts its plane in the window
   minDwellMs: 40_000,  // a card that still qualifies is shown at least this long...
   minDwellUrgentMs: 20_000, // ...or this long, when a flyover, an emergency or (over a countdown) a visible aircraft comes up
   switchMargin: 60,    // a challenger must beat the current card by this many points...
@@ -303,15 +304,16 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
     const cur = cands.find((c) => c.hex === prev.chosen.hex);
     const qualifies = cur && cur.score >= t.minScore;
     const lastOk = qualifies ? ts : prev.lastQualified ?? prev.since;
-    const inGrace = ts - lastOk <= t.graceMs;
+    const graceMs = prev.chosen.trail ? Math.max(t.graceMs, t.trailGraceMs) : t.graceMs;
+    const inGrace = ts - lastOk <= graceMs;
     const dwell = ts - prev.since;
 
     if (qualifies || inGrace) {
       // The current card is still valid (or within its grace period).
       // Show its latest data if the aircraft is still reported.
       const current = qualifies ? cur
-        : { ...(cur || prev.chosen), score: prev.chosen.score, kind: prev.chosen.kind, status: prev.chosen.status,
-            reasons: [`holding ${Math.round((ts - lastOk) / 1000)}s of ${t.graceMs / 1000}s grace`] };
+        : { ...(cur || prev.chosen), score: prev.chosen.score, kind: prev.chosen.kind, status: prev.chosen.status, trail: prev.chosen.trail,
+            reasons: [`holding ${Math.round((ts - lastOk) / 1000)}s of ${graceMs / 1000}s grace`] };
       held = !qualifies;
       chosen = current;
       lastQualified = lastOk;

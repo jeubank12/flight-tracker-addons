@@ -258,7 +258,7 @@ export function countdownText(ms, label = "IN VIEW IN") {
 /** The status line: a held card (its aircraft has stopped qualifying) never
  *  claims to be in view; a predicted arrival counts down to the given time. */
 export function statusText(c, held, nowTs) {
-  if (held) return "OUT OF VIEW";
+  if (held) return c.trail ? "CONTRAIL" : "OUT OF VIEW"; // a trail stays in the window after its plane has left
   if (c.countdownTo) return countdownText(c.countdownTo - nowTs, c.countdownLabel);
   if (c.trail && c.kind !== KIND.FLYOVER && c.kind !== KIND.EMERGENCY) return "CONTRAIL"; // look for the trail, not the plane
   // Only what the rest of the card doesn't already say: the tag gives the

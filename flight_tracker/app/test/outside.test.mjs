@@ -114,6 +114,11 @@ test("a trail on the board stays past the edge of the sunlit zone; a new one the
   assert.equal(d.chosen?.hex, "trail"); assert.equal(d.held, false, "still in the window");
   step(85);
   assert.equal(d.held, true, "left the window");
+  for (let k = 0; k < 7; k++) step(85);
+  assert.equal(d.chosen?.hex, "trail", "the trail is still there after a minute");
+  assert.equal(d.chosen.trail, true);
+  for (let k = 0; k < 4; k++) step(85);
+  assert.equal(d.chosen, null, "but not forever");
   d = null; step(62); step(62);
   assert.equal(d.chosen, null, "not lit enough to start");
 });
