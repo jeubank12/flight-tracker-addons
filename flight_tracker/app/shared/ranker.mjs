@@ -15,6 +15,9 @@ export const KIND = {
   NOTABLE: "notable", LANDING: "landing", OUTSIDE: "outside", IDLE: "idle",
 };
 
+// A big airliner is a bit easier to see than others in the same spot, no more.
+const HEAVY_BONUS = 30;
+
 const LOOKAHEAD_S = [15, 30, 45, 60, 75, 90, 105, 120];
 
 // A USAFA flyover: a military aircraft already close to campus, low, on a line
@@ -137,8 +140,8 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
       s += 40 * (profileFactor(ac, look) ?? 0.5); // side-on is easier to see
       take(s, KIND.IN_VIEW, "IN VIEW NOW", `in the window, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
     } else {
-      if (sun === "lit") take(250 + Math.max(0, 55 - look.nm) * 2 + (notable ? 80 : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
-      else take(250 + look.el * 3 + (notable ? 80 : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
+      if (sun === "lit") take(250 + Math.max(0, 55 - look.nm) * 2 + (notable ? HEAVY_BONUS : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
+      else take(250 + look.el * 3 + (notable ? HEAVY_BONUS : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
     }
   } else if (entersIn !== null) {
     const high = entersLook && alt >= HIGH_FT && !dark; // after dark it's a plane, not a contrail
@@ -147,11 +150,13 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
       `enters the window in ${entersIn}s`);
   } else if (win === "rare") {
     // Up high only a trail lit by the sun is easy to spot from there.
-    take(alt < HIGH_FT || sun === "lit" ? 240 : 120, KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
+    take((alt < HIGH_FT || sun === "lit" ? 240 : 120) + (notable ? HEAVY_BONUS : 0), KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
   }
 
   if (civilMil && (win || dUsafa < 5)) take(320, KIND.AERO_CLUB, "AERO CLUB", "military-flagged civil aircraft nearby");
-  if (notable && (win || dCos < 20 || dUsafa < 20)) take(420, KIND.NOTABLE, "HEAVY", `notable type ${ac.t} nearby`);
+  // With a window to judge by, a heavy ranks by how easy it is to spot; the flat
+  // score is only for when there is no view to judge it with.
+  if (notable && !view && (dCos < 20 || dUsafa < 20)) take(420, KIND.NOTABLE, "HEAVY", `notable type ${ac.t} nearby`);
 
   if (dCos < 15 && alt < PLACES.cos.elevFt + 5000 && rate < -300) {
     const rwy = cosRunway(ac.track);
