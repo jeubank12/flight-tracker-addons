@@ -181,7 +181,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   // can count down every second instead of in steps of the poll interval.
   const countdownLabel = /^(IN VIEW IN|CONTRAIL) \d/.test(status ?? "") ? status.replace(/ \d+:\d+$/, "") : null;
   const countdownTo = ts && entersIn !== null && countdownLabel ? ts + entersIn * 1000 : null;
-  return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, countdownTo, countdownLabel, reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
+  return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, countdownTo, countdownLabel, trail: !!win && sun === "lit", reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
 /**
@@ -203,7 +203,7 @@ export function scoreOutside(ac, view, ts = null) {
   if (military) s += 200;
   if (emergency) s += 350;
   const score = Math.round(s);
-  return { sightNm: seeRangeNm(view, ac, ts, look), hex: ac.hex, score, kind: KIND.OUTSIDE, status: "", countdownTo: null, countdownLabel: null,
+  return { sightNm: seeRangeNm(view, ac, ts, look), hex: ac.hex, score, kind: KIND.OUTSIDE, status: "", countdownTo: null, countdownLabel: null, trail: sunEffect(view, look, alt, ts) === "lit",
     reasons: [`visible outside, ${look.el.toFixed(0)}° up, ${look.nm.toFixed(1)} nm (${score})`],
     ac, alt, look, win: null, entersIn: null, entersLook: null, outside: true,
     dUsafa: distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon), dCos: distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) };
@@ -240,6 +240,8 @@ function decideOutside(snapshot, view, prev, t) {
   }
   return { chosen, held, lastQualified, why, streaks, list };
 }
+
+const KEEP_TRAIL_DEG = 25;
 
 export const DEFAULT_TUNING = {
   outsideGraceMs: 20_000, // keep an outside card this long after it can't be seen
@@ -280,7 +282,11 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
   if (ts % 3600_000 < 15_000) for (const [h, t0] of local) if (ts - t0 > KAFF_LOCAL.keepMs) local.delete(h);
   const cands = [];
   for (const ac of snapshot?.ac || []) {
-    const c = scoreAircraft(ac, view, ts, local);
+    // A trail doesn't vanish at the edge of the sunlit zone: one already on the
+    // board keeps counting well past it, until it leaves the window.
+    const shown = prev?.chosen?.trail && prev.chosen.hex === ac.hex;
+    const v = shown ? { ...view, contrailSunDeg: (view.contrailSunDeg ?? 50) + KEEP_TRAIL_DEG } : view;
+    const c = scoreAircraft(ac, v, ts, local);
     if (c) cands.push(c);
   }
   cands.sort((a, b) => b.score - a.score);

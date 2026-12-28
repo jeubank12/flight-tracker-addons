@@ -164,3 +164,12 @@ test("every countdown fits whole beside the widest clock", () => {
     assert.ok(textWidth(s) <= room, `"${s}" is ${textWidth(s)} px, room for ${room}`);
   }
 });
+
+test("a trail in sight says CONTRAIL; a plane in sight says nothing", async () => {
+  const { statusText } = await import("../shared/board.mjs");
+  const card = (o) => ({ kind: "contrail", status: "CONTRAIL", countdownTo: null, ...o });
+  assert.equal(statusText(card({ trail: true }), false, 0), "CONTRAIL");
+  assert.equal(statusText(card({ trail: true }), true, 0), "OUT OF VIEW");
+  assert.equal(statusText(card({ trail: true, countdownTo: 45_000, countdownLabel: "CONTRAIL" }), false, 0), "CONTRAIL 0:45");
+  assert.ok(!statusText(card({ kind: "in-view", status: "IN VIEW NOW", trail: false }), false, 0));
+});

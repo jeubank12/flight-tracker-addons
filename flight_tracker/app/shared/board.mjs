@@ -260,6 +260,7 @@ export function countdownText(ms, label = "IN VIEW IN") {
 export function statusText(c, held, nowTs) {
   if (held) return "OUT OF VIEW";
   if (c.countdownTo) return countdownText(c.countdownTo - nowTs, c.countdownLabel);
+  if (c.trail && c.kind !== KIND.FLYOVER && c.kind !== KIND.EMERGENCY) return "CONTRAIL"; // look for the trail, not the plane
   // Only what the rest of the card doesn't already say: the tag gives the
   // kind, and no countdown or OUT OF VIEW means it's in view now.
   return /^(LANDING|USAFA FLYOVER)/.test(c.status || "") ? c.status : "";

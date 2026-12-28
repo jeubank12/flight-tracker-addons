@@ -27,7 +27,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.20.1";
+const VERSION = "0.20.2";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -477,6 +477,17 @@ async function upperAirLoop(opts, writer, stats, signal) {
   }
 }
 
+// The free sources allow about one request a second, for everything together.
+// The two loops share this queue so their requests never land at once (which
+// they otherwise do at every start, costing a minute's pause).
+const REQUEST_GAP_MS = Number(process.env.FT_REQUEST_GAP_MS ?? 2000);
+let nextRequestAt = 0;
+async function requestSlot(signal) {
+  const at = Math.max(Date.now(), nextRequestAt);
+  nextRequestAt = at + REQUEST_GAP_MS;
+  if (at > Date.now()) await sleep(at - Date.now(), signal);
+}
+
 async function pollLoop(kind, opts, writer, stats, signal) {
   const baseMs = (kind === "mil" ? opts.mil_poll_seconds : opts.poll_seconds) * 1000;
   let failures = 0;
@@ -494,6 +505,8 @@ async function pollLoop(kind, opts, writer, stats, signal) {
       // After one failure, the retry plan may pick the next source instead.
       const name = failures ? retryPlan(failures, usable, baseMs).next : usable[0];
       try {
+        await requestSlot(signal);
+        if (signal.aborted) break;
         const body = await fetchSnapshot(sourceUrl(opts, name, kind), sourceHeaders(opts, name));
         let ac = body.ac.map(trimAircraft);
         if (kind === "mil") {

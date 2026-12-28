@@ -99,3 +99,21 @@ test("a sunlit contrail in the second window is worth the board", async () => {
   assert.equal(d.chosen?.hex, "trail");
   assert.equal(d.chosen.kind, KIND.SECOND);
 });
+
+test("a trail on the board stays past the edge of the sunlit zone; a new one there doesn't start", async () => {
+  const { sunPosition } = await import("../shared/sun.mjs");
+  const ts = timeWhere(home, (el) => el > 12 && el < 25);
+  const az0 = sunPosition(home.lat, home.lon, ts).az;
+  const v = { ...base, main: [(az0 + 30) % 360, (az0 + 75) % 360], rare: null, horizon: undefined, wx: null, contrailFloorFt: 26000, contrailSunDeg: 50, contrailNm: 55, sunDeg: 25 };
+  const trail = (deg) => plane(home, (az0 + deg) % 360, 20, { hex: "trail", t: "A319", alt_baro: 38000, gs: 0, track: 0 });
+  let d = null, i = 0;
+  const step = (deg) => (d = decide({ ts: ts + i++ * 10_000, ac: [trail(deg)] }, v, d));
+  step(40); step(40);
+  assert.equal(d.chosen?.trail, true, "control: lit and on the board");
+  step(62);
+  assert.equal(d.chosen?.hex, "trail"); assert.equal(d.held, false, "still in the window");
+  step(85);
+  assert.equal(d.held, true, "left the window");
+  d = null; step(62); step(62);
+  assert.equal(d.chosen, null, "not lit enough to start");
+});
