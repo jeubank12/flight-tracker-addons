@@ -27,7 +27,7 @@ import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.19.2";
+const VERSION = "0.20.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -690,7 +690,7 @@ export async function main() {
   };
   const routes = createRouteLookup({
     append: (rec) => writer.append(rec), userAgent: () => userAgent(opts), dayOf: (ts) => localDayOf(ts, opts.timezone), log,
-    baseUrl: process.env.FT_ROUTE_URL || undefined,
+    baseUrl: process.env.FT_ROUTE_URL || undefined, standingUrl: process.env.FT_STANDING_URL || undefined,
   });
   const stats = {
     version: VERSION,

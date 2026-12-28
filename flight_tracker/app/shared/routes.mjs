@@ -4,8 +4,9 @@
 // public callsign -> route database and records what it finds as "route"
 // records, which travel through the same record stream as everything else
 // (live and replay stay identical). Those databases go by flight number and
-// are sometimes stale or list several legs, so a route is only shown when the
-// aircraft is actually near the leg it claims to be flying.
+// are sometimes stale or list several legs (often out and back), so a route is
+// only shown when the aircraft is near the leg it claims to be flying and
+// heading, climbing or descending the right way for it.
 
 import { distanceNm, bearingDeg } from "./geo.mjs";
 
@@ -34,16 +35,38 @@ function offLegNm(lat, lon, a, b) {
   return Math.abs(xt) * R;
 }
 
-/** The leg [from, to] the aircraft is on, or null when none fits its position. */
+/** Within this distance of an airport, climbing or descending says whether the
+ *  aircraft is leaving or arriving; its heading there says little. */
+export const ROUTE_NEAR_NM = 60;
+const ROUTE_MAX_TURN = 75, ROUTE_MIN_FPM = 500;
+
+/** How badly the aircraft fits the leg a -> b (lower is better), or null when
+ *  it isn't flying it. Unknown track or vertical rate counts as fitting. */
+function legMisfit(ac, a, b) {
+  const off = offLegNm(ac.lat, ac.lon, a, b);
+  if (off > ROUTE_MAX_OFF_NM) return null;
+  const from = distanceNm(ac.lat, ac.lon, a.lat, a.lon), to = distanceNm(ac.lat, ac.lon, b.lat, b.lon);
+  const turn = typeof ac.track === "number"
+    ? Math.abs(((ac.track - bearingDeg(ac.lat, ac.lon, b.lat, b.lon) + 540) % 360) - 180) : 0;
+  const rate = ac.baro_rate ?? ac.geom_rate ?? 0;
+  if (Math.min(from, to) > ROUTE_NEAR_NM) return turn > ROUTE_MAX_TURN ? null : off + turn;
+  if (to < from ? rate > ROUTE_MIN_FPM : rate < -ROUTE_MIN_FPM) return null;
+  return off + turn / 2;
+}
+
+/** The leg [from, to] the aircraft is on, or null when none fits it. */
 export function currentLeg(route, ac) {
-  const stops = route?.stops;
-  if (!stops || stops.length < 2 || typeof ac?.lat !== "number") return null;
-  let best = null, bestOff = ROUTE_MAX_OFF_NM;
-  for (let i = 0; i + 1 < stops.length; i++) {
-    const off = offLegNm(ac.lat, ac.lon, stops[i], stops[i + 1]);
-    if (off <= bestOff) { bestOff = off; best = [stops[i], stops[i + 1]]; }
+  if (typeof ac?.lat !== "number") return null;
+  // The second source only counts when the first has no leg that fits.
+  for (const stops of [route?.stops, route?.alt]) {
+    let best = null, least = Infinity;
+    for (let i = 0; i + 1 < (stops?.length ?? 0); i++) {
+      const m = legMisfit(ac, stops[i], stops[i + 1]);
+      if (m !== null && m < least) { least = m; best = [stops[i], stops[i + 1]]; }
+    }
+    if (best) return best;
   }
-  return best;
+  return null;
 }
 
 /** The text for the board: city names when they fit, airport codes otherwise.

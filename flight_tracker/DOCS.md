@@ -88,11 +88,13 @@ low memory) to its log and to `/share/flight_tracker/board.log`.
 The board's third line shows where an airline flight is coming from and going
 to (city names when they fit, airport codes otherwise). ADS-B doesn't carry
 routes, so the add-on looks up the callsigns of the card on the board and the
-likely next ones at [adsbdb](https://www.adsbdb.com), once per callsign per
-day, and records the answers alongside the traffic. Those databases go by
-flight number and can be stale or list several stops, so a route only shows
-when the aircraft is actually near the leg it claims to be flying. Other
-aircraft leave the line empty.
+likely next ones once a day in two free databases, the
+[Virtual Radar Server standing data](https://github.com/vradarserver/standing-data)
+and then [adsbdb](https://www.adsbdb.com), and records the answers alongside
+the traffic. Both go by flight number and can be stale or list several stops,
+so a route only shows when the aircraft is near the leg it claims to be flying
+and heading, climbing or descending the right way for it. Other aircraft leave
+the line empty.
 
 ## Airline logos
 
