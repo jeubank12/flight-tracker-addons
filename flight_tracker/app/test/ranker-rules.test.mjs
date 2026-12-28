@@ -181,3 +181,13 @@ test("after dark, a high plane about to enter the window counts down as a plane,
   assert.equal(byDay?.kind, KIND.CONTRAIL, "control: by day it's a contrail countdown");
   assert.match(byDay.status, /^CONTRAIL \d/);
 });
+
+test("military aircraft rank like others, with a small bonus and the MIL tag", () => {
+  const { home, view } = makeWorld(rng(SEED));
+  const ts = timeWhere(home, (el) => el > 20);
+  const fields = { t: "A139", category: "A7", alt_baro: Math.round(home.elevM / 0.3048 + 2000), gs: 100 };
+  const civil = scoreAircraft(plane(home, midMain(view), 4, fields), view, ts);
+  const mil = scoreAircraft(plane(home, midMain(view), 4, { ...fields, dbFlags: 1 }), view, ts);
+  assert.equal(mil.kind, civil.kind, "no priority of its own");
+  assert.ok(mil.score > civil.score && mil.score - civil.score <= 60, `${civil.score} -> ${mil.score}`);
+});

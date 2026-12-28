@@ -15,8 +15,9 @@ export const KIND = {
   NOTABLE: "notable", LANDING: "landing", OUTSIDE: "outside", IDLE: "idle",
 };
 
-// A big airliner is a bit easier to see than others in the same spot, no more.
-const HEAVY_BONUS = 30;
+// A heavy or military aircraft is a little more worth a look than another in the
+// same spot, no more: what is easiest to spot should win.
+const LOW_BONUS = 60, HIGH_BONUS = 30;
 
 const LOOKAHEAD_S = [15, 30, 45, 60, 75, 90, 105, 120];
 
@@ -97,6 +98,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   const dUsafa = distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon);
   const dCos = distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon);
   const rate = ac.baro_rate ?? ac.geom_rate ?? 0;
+  const special = notable || (military && !civilMil); // earns the small bonus
 
   const look = view ? lookAngles(view, ac.lat, ac.lon, alt) : null;
   const geoWin = look ? windowFor(view, look) : null;
@@ -128,29 +130,28 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
     const fly = flyoverCheck(ac, alt, dUsafa);
     if (fly?.inbound) take(s + 250, KIND.FLYOVER, "USAFA FLYOVER", `military, heading over USAFA: passes ${fly.cpa.toFixed(1)} nm in ${fly.inS}s`);
     else if (fly) take(s + 250, KIND.FLYOVER, "USAFA FLYOVER", `military, just passed over USAFA (${dUsafa.toFixed(1)} nm, moving away)`);
-    else take(s, KIND.MILITARY, "MILITARY", `military, ${dUsafa.toFixed(0)} nm from USAFA`);
-    if (win === "main") take(s + 150, KIND.MILITARY, "MILITARY IN VIEW", "military and in the window");
+    else if (!view) take(s, KIND.MILITARY, "MILITARY", `military, ${dUsafa.toFixed(0)} nm from USAFA`);
   }
   if (emergency) take(950, KIND.EMERGENCY, `SQUAWK ${emergency}`, `emergency squawk ${emergency}`);
 
   if (win === "main") {
     if (alt < HIGH_FT || dark) { // no contrails to see after dark
       let s = 600 + Math.max(0, 25 - look.nm) * 3 + Math.min(look.el, 20) * 2;
-      if (notable) s += 60;
+      if (special) s += LOW_BONUS;
       s += 40 * (profileFactor(ac, look) ?? 0.5); // side-on is easier to see
       take(s, KIND.IN_VIEW, "IN VIEW NOW", `in the window, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
     } else {
-      if (sun === "lit") take(250 + Math.max(0, 55 - look.nm) * 2 + (notable ? HEAVY_BONUS : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
-      else take(250 + look.el * 3 + (notable ? HEAVY_BONUS : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
+      if (sun === "lit") take(250 + Math.max(0, 55 - look.nm) * 2 + (special ? HIGH_BONUS : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
+      else take(250 + look.el * 3 + (special ? HIGH_BONUS : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
     }
   } else if (entersIn !== null) {
     const high = entersLook && alt >= HIGH_FT && !dark; // after dark it's a plane, not a contrail
-    const s = (high ? 230 : 560) - entersIn * 0.5 + (notable ? 60 : 0);
+    const s = (high ? 230 : 560) - entersIn * 0.5 + (special ? (high ? HIGH_BONUS : LOW_BONUS) : 0);
     take(s, high ? KIND.CONTRAIL : KIND.SOON, `${high ? "CONTRAIL" : "IN VIEW IN"} ${Math.floor(entersIn / 60)}:${String(entersIn % 60).padStart(2, "0")}`,
       `enters the window in ${entersIn}s`);
   } else if (win === "rare") {
     // Up high only a trail lit by the sun is easy to spot from there.
-    take((alt < HIGH_FT || sun === "lit" ? 240 : 120) + (notable ? HEAVY_BONUS : 0), KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
+    take((alt < HIGH_FT || sun === "lit" ? 240 : 120) + (special ? HIGH_BONUS : 0), KIND.SECOND, "SECOND WINDOW", `in the second window, ${look.el.toFixed(1)}° up`);
   }
 
   if (civilMil && (win || dUsafa < 5)) take(320, KIND.AERO_CLUB, "AERO CLUB", "military-flagged civil aircraft nearby");
@@ -204,8 +205,7 @@ export function scoreOutside(ac, view, ts = null) {
   const highByDay = alt >= HIGH_FT && !(ts && isDark(view.home, ts));
   let s = highByDay ? 250 + Math.min(look.el, 60) * 3
     : 600 + Math.max(0, 25 - look.nm) * 3 + Math.min(look.el, 20) * 2 + 40 * (profileFactor(ac, look) ?? 0.5);
-  if (NOTABLE.has(ac.t)) s += 60;
-  if (military) s += 200;
+  if (NOTABLE.has(ac.t) || military) s += highByDay ? HIGH_BONUS : LOW_BONUS;
   if (emergency) s += 350;
   const score = Math.round(s);
   return { sightNm: seeRangeNm(view, ac, ts, look), hex: ac.hex, score, kind: KIND.OUTSIDE, status: "", countdownTo: null, countdownLabel: null, trail: sunEffect(view, look, alt, ts) === "lit",

@@ -283,6 +283,7 @@ function secondIsRight(view) {
 
 /** Margin kept clear on every edge (the frame covers it). */
 export const MARGIN = 2;
+const BIG_LOGO = 33;
 
 export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null) {
   const ac = c.ac;
@@ -290,10 +291,13 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const callsign = flightLabel((ac.flight || ac.r || ac.hex || "").trim().toUpperCase());
   const L = MARGIN, R = W - 1 - MARGIN; // first and last usable columns
 
-  // Row 1: callsign (large when it fits) and the tag.
-  const tag = { [KIND.FLYOVER]: "MIL", [KIND.MILITARY]: "MIL", [KIND.EMERGENCY]: ac.squawk || "SOS",
-    [KIND.AERO_CLUB]: "CLUB", [KIND.NOTABLE]: "HEAVY", [KIND.CONTRAIL]: "HIGH", [KIND.LANDING]: "COS",
-    [KIND.OUTSIDE]: ["7500", "7600", "7700"].includes(ac.squawk) ? ac.squawk : (ac.dbFlags & 1) === 1 ? "MIL" : undefined }[c.kind];
+  // Row 1: callsign (large when it fits) and the tag. A tag only says what
+  // nothing else on the card does: an emergency, military, aero club, landing.
+  const military = (ac.dbFlags & 1) === 1 && !/^N\d/.test(ac.r ?? "");
+  const squawking = ["7500", "7600", "7700"].includes(ac.squawk);
+  const tag = c.kind === KIND.EMERGENCY || squawking ? ac.squawk || "SOS"
+    : military || c.kind === KIND.FLYOVER || c.kind === KIND.MILITARY ? "MIL"
+    : { [KIND.AERO_CLUB]: "CLUB", [KIND.LANDING]: "COS" }[c.kind];
   let tagW = 0;
   if (tag) {
     tagW = textWidth(tag) + 6;
@@ -302,19 +306,24 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
     cv.line(x0, y0, x0, y1, color); cv.line(R, y0, R, y1, color);
     cv.text(x0 + 3, y0 + 2, tag, color);
   }
-  const room = R + 1 - L - tagW - 2;
-  if (textWidth(callsign, 2) <= room) cv.text(L, MARGIN, callsign, COLORS.white, 2);
-  else cv.text(L, MARGIN + 3, fit(callsign, room), COLORS.white, 1);
-
-  // Airline logo below the tag: the user's own image files (see logos.mjs). Beside a second-window picture on the right it
-  // moves left of the picture.
+  // With no tag, an airline logo gets the corner at a larger size, unless the
+  // second window's picture is on that side.
   const airline = routeCallsign(ac.flight)?.slice(0, 3) ?? null;
   const logo = airline ? logos?.get(airline) : null;
   const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
   const onRight = second && secondIsRight(view);
+  const big = !!logo && !tag && !onRight;
+  const room = R + 1 - L - tagW - (big ? BIG_LOGO + 2 : 0) - 2;
+  if (textWidth(callsign, 2) <= room) cv.text(L, MARGIN, callsign, COLORS.white, 2);
+  else cv.text(L, MARGIN + 3, fit(callsign, room), COLORS.white, 1);
+
+  // Airline logo: the user's own image files (see logos.mjs). A small one sits
+  // below the tag; beside a second-window picture on the right it moves left of
+  // the picture.
   const S = 21, PY = 28;                       // window picture size and top row
   const PX = onRight ? R - S : L + 1;          // its left column (its frame is one outside)
-  const LOGO = { w: 25, h: 25, y: onRight ? PY : 16, x: onRight ? PX - 3 - 25 : R - 24 };
+  const LS = big ? BIG_LOGO : 25;
+  const LOGO = { w: LS, h: LS, y: big ? MARGIN : onRight ? PY : 16, x: onRight ? PX - 3 - LS : R - LS + 1 };
   let rightEdge = R + 1; // text on rows beside the logo stays left of this
   // No logo: a generic silhouette of the aircraft's class instead (silhouettes.mjs).
   const shape = logo ? null : classOf(ac);

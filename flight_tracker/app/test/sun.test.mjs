@@ -34,8 +34,8 @@ for (let i = 0; i < 12; i++) {
     const { home, view, ts, sun } = sunWorld(r);
 
     // A low airliner just below the sun: lost in the glare, visible without the rule.
-    // (Military, so it is scored even when hidden and the reasons can be read.)
-    const low = plane(home, sun.az + between(r, -5, 5), between(r, 4, 6), { alt_baro: (home.elevM / 0.3048) + 4000, dbFlags: 1 });
+    // (Squawking 7700, so it is scored even when hidden and the reasons can be read.)
+    const low = plane(home, sun.az + between(r, -5, 5), between(r, 4, 6), { alt_baro: (home.elevM / 0.3048) + 4000, squawk: "7700" });
     const lowOn = scoreAircraft(low, view, ts);
     assert.ok(sunSeparationDeg(home, ts, lowOn.look.az, lowOn.look.el) < 25, "test plane is near the sun");
     assert.equal(winOf(low, off(view), ts), "main", "control: visible with the rule off");

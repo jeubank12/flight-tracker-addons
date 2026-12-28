@@ -49,11 +49,14 @@ const card = (flight) => ({ ts, held: false, chosen: { hex: "a", kind: "in-view"
 const lit = (buf, x0, x1, y0, y1) => { let n = 0; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (buf[(y * W + x) * 3] || buf[(y * W + x) * 3 + 1] || buf[(y * W + x) * 3 + 2]) n++; return n; };
 
 test("an airline's logo goes in the top-right corner; text stays clear of it", () => {
-  const red = { w: 25, h: 25, rgba: new Uint8Array(25 * 25 * 4).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 255 : 0)) };
+  const red = { w: 40, h: 40, rgba: new Uint8Array(40 * 40 * 4).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 255 : 0)) };
   const buf = render(card("SWA1316"), null, "UTC", null, null, null, new Map([["SWA", red]]));
-  let red40 = 0;
-  for (let y = 16; y < 41; y++) for (let x = W - MARGIN - 25; x < W - MARGIN; x++) if (buf[(y * W + x) * 3] === 255 && !buf[(y * W + x) * 3 + 1]) red40++;
-  assert.equal(red40, 625, "the whole 25x25 logo drawn");
+  const reds = (b, size, top) => { let n = 0; for (let y = top; y < top + size; y++) for (let x = W - MARGIN - size; x < W - MARGIN; x++) if (b[(y * W + x) * 3] === 255 && !b[(y * W + x) * 3 + 1]) n++; return n; };
+  assert.equal(reds(buf, 33, MARGIN), 33 * 33, "with no tag the logo fills the corner");
+  const mil = card("SWA1316");
+  mil.chosen.ac.dbFlags = 1;
+  const tagged = render(mil, null, "UTC", null, null, null, new Map([["SWA", red]]));
+  assert.equal(reds(tagged, 25, 16), 625, "under a MIL tag the logo stays small");
   const plain = render(card("N123AB"), null, "UTC");
   const row = (b, y0, y1) => Buffer.from(b.subarray(y0 * W * 3, (y1 + 1) * W * 3));
   assert.ok(row(buf, 44, 50).equals(row(plain, 44, 50)), "speed line unchanged: knots and mph");
