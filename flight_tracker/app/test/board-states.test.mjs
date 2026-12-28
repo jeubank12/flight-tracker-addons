@@ -158,7 +158,7 @@ test("a predicted arrival that is already within the window's span shows a dim d
 test("every countdown fits whole beside the widest clock", () => {
   // The room the board leaves for the status line: see drawLive.
   const room = W - textWidth("12:59") - 4 - 2 * MARGIN;
-  for (const label of ["IN VIEW IN", "VISIBLE IN", "CONTRAIL"]) for (const ms of [0, 45_000, 599_000]) {
+  for (const label of ["IN VIEW IN", "VISIBLE IN", "LEFT IN", "RIGHT IN", "CONTRAIL"]) for (const ms of [0, 45_000, 599_000]) {
     const s = countdownText(ms, label);
     assert.ok(textWidth(s) <= room, `"${s}" is ${textWidth(s)} px, room for ${room}`);
   }
@@ -188,4 +188,17 @@ test("the card's color: military first, then the window, then overhead", () => {
 test("status wording and tags for one window", () => {
   assert.equal(statusText({ status: "IN VIEW NOW", win: "main", countdownTo: null }, false, 0), "IN VIEW");
   assert.equal(statusText({ status: "IN VIEW IN 0:45", countdownTo: 45_000, countdownLabel: "IN VIEW IN" }, false, 0), "VISIBLE IN 0:45");
+});
+
+test("a countdown for a plane crossing from the second window names the side", () => {
+  const v = { main: [95, 119], rare: [135, 175] };
+  const card = (az, win = null, o = {}) => ({ countdownTo: 45_000, countdownLabel: "IN VIEW IN", win, look: { az }, ...o });
+  const text = (c, view = v) => statusText(c, false, 0, view);
+  assert.equal(text(card(150, "rare")), "LEFT IN 0:45", "still in the right window");
+  assert.equal(text(card(127)), "LEFT IN 0:45", "between the windows");
+  assert.equal(text(card(85)), "VISIBLE IN 0:45", "coming from the other side");
+  assert.equal(text(card(250)), "VISIBLE IN 0:45", "beyond the right window");
+  assert.equal(text(card(150, "rare", { countdownLabel: "CONTRAIL" })), "CONTRAIL 0:45");
+  assert.equal(text(card(127), { main: [95, 119] }), "VISIBLE IN 0:45", "one window");
+  assert.equal(text(card(65, "rare"), { main: [95, 119], rare: [40, 80] }), "RIGHT IN 0:45", "second window on the left");
 });

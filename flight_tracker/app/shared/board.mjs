@@ -255,14 +255,32 @@ export function countdownText(ms, label = "IN VIEW IN") {
   return `${label} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** The board's wording for a countdown ("IN VIEW IN" reads "VISIBLE IN"). */
-const countdownWords = (label) => (!label || label === "IN VIEW IN" ? "VISIBLE IN" : label);
+/** The board's wording for a countdown. Countdowns are to the main window:
+ *  for a plane crossing over from the second one they name the side to move to
+ *  ("LEFT IN"), otherwise "IN VIEW IN" reads "VISIBLE IN". */
+function countdownWords(c, view) {
+  const label = c.countdownLabel;
+  if (label && label !== "IN VIEW IN") return label;
+  if (!fromSecondWindow(c, view)) return "VISIBLE IN";
+  return secondIsRight(view) ? "LEFT IN" : "RIGHT IN";
+}
+
+/** Whether the aircraft is in the second window, or between it and the main one. */
+function fromSecondWindow(c, view) {
+  if (!view?.rare) return false;
+  if (c.win === "rare") return true;
+  if (!c.look) return false;
+  const mid = ([a, b]) => a + ((b - a + 360) % 360) / 2, half = ([a, b]) => ((b - a + 360) % 360) / 2;
+  const off = (az) => ((((az - mid(view.main)) % 360) + 540) % 360) - 180; // degrees from the main window's middle
+  const toward = off(c.look.az) * (secondIsRight(view) ? 1 : -1);
+  return toward > half(view.main) && toward <= Math.abs(off(mid(view.rare))) + half(view.rare);
+}
 
 /** The status line: a held card (its aircraft has stopped qualifying) never
  *  claims to be in view; a predicted arrival counts down to the given time. */
-export function statusText(c, held, nowTs) {
+export function statusText(c, held, nowTs, view = null) {
   if (held) return c.trail ? "CONTRAIL" : "OUT OF VIEW"; // a trail stays in the window after its plane has left
-  if (c.countdownTo) return countdownText(c.countdownTo - nowTs, countdownWords(c.countdownLabel));
+  if (c.countdownTo) return countdownText(c.countdownTo - nowTs, countdownWords(c, view));
   if (c.trail && c.kind !== KIND.FLYOVER && c.kind !== KIND.EMERGENCY) return "CONTRAIL"; // look for the trail, not the plane
   if (/^(LANDING|USAFA FLYOVER)/.test(c.status || "")) return c.status;
   return c.win || c.outside ? "IN VIEW" : "";
@@ -375,11 +393,11 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   liveText(cv, { kind: "clock", align: "right", x: MARGIN, y: FOOTER_Y, color: COLORS.dim }, now, tz);
   const dimmed = (col) => (held ? col.map((v) => Math.round(v * 0.6)) : col);
   if (!held && c.countdownTo) {
-    const text = countdownWords(c.countdownLabel);
+    const text = countdownWords(c, view);
     liveText(cv, { kind: "countdown", align: "left", x: MARGIN, y: FOOTER_Y, color: text === "CONTRAIL" ? COLORS.cyan : COLORS.yellow, toMs: c.countdownTo, text }, now, tz);
   }
   else {
-    const st = statusText(c, held, now);
+    const st = statusText(c, held, now, view);
     if (st) liveText(cv, { kind: "status", align: "left", x: MARGIN, y: FOOTER_Y, color: dimmed(statusColor(st, c, color)), text: st }, now, tz);
   }
 }
