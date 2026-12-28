@@ -31,7 +31,7 @@ export const FLYOVER = {
   lookS: 180,         // ...within this many seconds
   justPassedNm: 2.5,  // outbound: still this close and moving away
   maxAglFt: 5000,     // above campus elevation
-  minGs: 40,          // knots; ignores hovering
+  minGs: 200,         // knots (230 mph): formation jets, not traffic going by
   campusElevFt: 7250,
 };
 // The Academy's own trainers (T-53s report as Cirrus SR20s), gliders and the
@@ -198,7 +198,9 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   // can count down every second instead of in steps of the poll interval.
   const countdownLabel = /^(IN VIEW IN|CONTRAIL) \d/.test(status ?? "") ? status.replace(/ \d+:\d+$/, "") : null;
   const countdownTo = ts && entersIn !== null && countdownLabel ? ts + entersIn * 1000 : null;
-  return { sightNm, landing: !kaffLocal && landingCos(ac, alt), hex: ac.hex, score: Math.round(score), kind, status, countdownTo, countdownLabel, trail: !!win && sun === "lit", reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
+  // A flyover shows wherever it is, so say whether it can actually be seen.
+  const inSight = kind === KIND.FLYOVER && !!look && look.el >= (view.outsideMinEl ?? 5) && canSee(view, look, ac, alt, ts);
+  return { inSight, sightNm, landing: !kaffLocal && landingCos(ac, alt), hex: ac.hex, score: Math.round(score), kind, status, countdownTo, countdownLabel, trail: !!win && sun === "lit", reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
 /**
