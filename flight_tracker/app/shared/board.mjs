@@ -331,8 +331,8 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
   const unseen = !c.win && c.entersIn == null && c.kind === KIND.FLYOVER;
   const mainSide = view?.rare && !secondIsRight(view) ? "RIGHT" : "LEFT";
-  const place = c.outside || unseen ? "OVH"
-    : !view?.rare ? null // one window: nothing to tell apart
+  const place = c.outside || (unseen && c.inSight) ? "OVH" // never for one that can't be seen
+    : unseen || !view?.rare ? null // one window: nothing to tell apart
     : second ? (mainSide === "LEFT" ? "RIGHT" : "LEFT") : mainSide;
   const extra = squawking ? ac.squawk || "SOS" : c.kind === KIND.AERO_CLUB ? "CLUB" : null;
   const tags = [extra, place].filter(Boolean);
