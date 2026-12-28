@@ -3,6 +3,10 @@ import { wxState } from "./weather.mjs";
 // Turns recorded records into snapshots for the ranker. Shared by the
 // preview page and the server.
 
+/** An all-zero flight number says nothing: without it, the aircraft goes by
+ *  its tail number, or its hex code. */
+const named = (a) => (/^0+\s*$/.test(a.flight ?? "") ? { ...a, flight: undefined } : a);
+
 /**
  * The one way snapshots are built, live or replayed. Point records carry the
  * local area (one per poll); military records carry wider-area military
@@ -45,7 +49,7 @@ export class SnapshotStream {
   #snapshot(p) {
     const extra = this.mil && this.mil.ts <= p.ts && p.ts - this.mil.ts < 120_000 ? this.mil.ac : [];
     const seen = new Set(p.ac.map((a) => a.hex));
-    const snap = { ts: p.ts, ac: p.ac.concat(extra.filter((a) => !seen.has(a.hex))) };
+    const snap = { ts: p.ts, ac: p.ac.concat(extra.filter((a) => !seen.has(a.hex))).map(named) };
     const state = this.wx && this.wx.ts <= p.ts ? wxState(this.wx.stations, p.ts) : null;
     if (state) snap.wx = state;
     if (this.routes.size) snap.routes = this.routes;
