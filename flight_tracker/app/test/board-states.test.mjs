@@ -212,3 +212,14 @@ test("a plane in view and landing at COS says so in green, with no COS tag", () 
   assert.equal(statusText(card, true, 0), "OUT OF VIEW");
   assert.equal(statusText({ ...card, countdownTo: 45_000, countdownLabel: "IN VIEW IN" }, false, 0), "VISIBLE IN 0:45");
 });
+
+test("the idle clock is centered when nothing is under it", () => {
+  const lit = (d) => {
+    const buf = render({ ts, chosen: null, nearby: 0, wx: null, ...d }, view, "UTC");
+    const rows = [...Array(buf.length / (W * 3)).keys()].filter((y) => buf.subarray(y * W * 3, (y + 1) * W * 3).some((v) => v > 0));
+    return [rows[0], rows.at(-1)];
+  };
+  const [top, bottom] = lit({});
+  assert.ok(Math.abs(top - (63 - bottom)) <= 1, `clock rows ${top}-${bottom}`);
+  assert.equal(lit({ starting: true })[0], 8, "moves up to make room");
+});
