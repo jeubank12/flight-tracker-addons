@@ -2,7 +2,7 @@
 // through the same render() the board uses, with a fuzzed observer.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { render, COLORS, KIND_COLOR, W, H, MARGIN, countdownText, textWidth } from "../shared/board.mjs";
+import { render, COLORS, KIND_COLOR, W, H, MARGIN, countdownText, textWidth, statusText } from "../shared/board.mjs";
 import { KIND } from "../shared/ranker.mjs";
 import { lookAngles } from "../shared/geo.mjs";
 import { rng, makeWorld, at, SEED } from "./helpers.mjs";
@@ -54,15 +54,13 @@ for (const kind of KINDS) {
   for (const state of STATES) {
     test(`${kind} card, ${state}`, () => {
       const buf = card(kind, state);
-      const color = KIND_COLOR[kind];
-      assert.ok(color, `${kind} has a color`);
+      assert.ok(KIND_COLOR[kind], `${kind} has a color`);
+      const color = COLORS.red; // the test aircraft is military, squawking 7700
       assert.ok(textRowLit(buf, FRAME.y0), "direction/distance line drawn");
-
+      assert.ok(hasWindowFrame(buf), "window picture drawn, on the left");
       // A second-window card whose aircraft isn't in the main window shows the
-      // second window, drawn on its side of the board (right, in these worlds).
-      const F = kind === KIND.SECOND && state !== "visible" ? { ...FRAME, x0: W - 1 - MARGIN - 21 } : FRAME;
-      assert.ok(hasWindowFrame(buf, F), "window picture drawn");
-      if (F !== FRAME) return; // the test aircraft is placed for the main window
+      // second window; the test aircraft is placed for the main one.
+      if (kind === KIND.SECOND && state !== "visible") return;
       const full = countInFrame(buf, color);
       if (state === "visible") assert.ok(full >= 9, `bright marker in the window (${full} px)`);
       if (state === "entering") {
@@ -74,7 +72,7 @@ for (const kind of KINDS) {
   }
 }
 
-test("a second-window card puts its picture on that window's side", () => {
+test("a second-window card keeps its picture on the left and names the side in its tag", () => {
   const right = { ...view, rare: [(view.main[1] + 10) % 360, (view.main[1] + 50) % 360] };
   const left = { ...view, rare: [(view.main[0] + 310) % 360, (view.main[0] + 350) % 360] };
   const draw = (v) => {
@@ -86,10 +84,12 @@ test("a second-window card puts its picture on that window's side", () => {
     return render({ ts, chosen: c, held: false }, v, "UTC");
   };
   const frameAt = (buf, x) => [29, 38, 47].every((y) => same(px(buf, x, y), COLORS.faint));
-  const rightX = W - 1 - MARGIN - 22, leftX = MARGIN;
   const r1 = draw(right), l1 = draw(left);
-  assert.ok(frameAt(r1, rightX) && !frameAt(r1, leftX), "right of the main window: picture on the right");
-  assert.ok(frameAt(l1, leftX) && !frameAt(l1, rightX), "left of the main window: picture on the left");
+  assert.ok(frameAt(r1, MARGIN) && frameAt(l1, MARGIN), "picture on the left either way");
+  // "RIGHT" is a wider tag than "LEFT".
+  const tagLeftEdge = (buf) => { for (let x = 60; x < W; x++) if (same(px(buf, x, MARGIN), COLORS.amber)) return x; };
+  assert.equal(tagLeftEdge(r1), W - MARGIN - textWidth("RIGHT") - 6);
+  assert.equal(tagLeftEdge(l1), W - MARGIN - textWidth("LEFT") - 6);
 });
 
 test("nothing is drawn in the 2-pixel margin, whatever the card", () => {
@@ -135,9 +135,8 @@ test("the arrival countdown ticks with the clock, not with the polls", async () 
 });
 
 test("a held card never says IN VIEW NOW", async () => {
-  const { statusText } = await import("../shared/board.mjs");
   const c = { status: "IN VIEW NOW", countdownTo: null };
-  assert.equal(statusText(c, false, ts), "", "in view goes without saying");
+  assert.equal(statusText({ ...c, win: "main" }, false, ts), "IN VIEW");
   assert.equal(statusText({ status: "LANDING RWY 35" }, false, ts), "LANDING RWY 35", "the runway is news");
   assert.equal(statusText(c, true, ts), "OUT OF VIEW");
   assert.equal(statusText({ status: "IN VIEW IN 0:30", countdownTo: ts + 30_000 }, true, ts), "OUT OF VIEW", "a held prediction neither");
@@ -159,18 +158,34 @@ test("a predicted arrival that is already within the window's span shows a dim d
 test("every countdown fits whole beside the widest clock", () => {
   // The room the board leaves for the status line: see drawLive.
   const room = W - textWidth("12:59") - 4 - 2 * MARGIN;
-  for (const label of ["IN VIEW IN", "CONTRAIL"]) for (const ms of [0, 45_000, 599_000]) {
+  for (const label of ["IN VIEW IN", "VISIBLE IN", "CONTRAIL"]) for (const ms of [0, 45_000, 599_000]) {
     const s = countdownText(ms, label);
     assert.ok(textWidth(s) <= room, `"${s}" is ${textWidth(s)} px, room for ${room}`);
   }
 });
 
 test("a trail in sight says CONTRAIL; a plane in sight says nothing", async () => {
-  const { statusText } = await import("../shared/board.mjs");
   const card = (o) => ({ kind: "contrail", status: "CONTRAIL", countdownTo: null, ...o });
   assert.equal(statusText(card({ trail: true }), false, 0), "CONTRAIL");
   assert.equal(statusText(card({ trail: true }), true, 0), "CONTRAIL", "the trail outlasts the plane");
   assert.equal(statusText(card({ trail: false }), true, 0), "OUT OF VIEW");
   assert.equal(statusText(card({ trail: true, countdownTo: 45_000, countdownLabel: "CONTRAIL" }), false, 0), "CONTRAIL 0:45");
-  assert.ok(!statusText(card({ kind: "in-view", status: "IN VIEW NOW", trail: false }), false, 0));
+  assert.equal(statusText(card({ kind: "in-view", status: "IN VIEW NOW", win: "main", trail: false }), false, 0), "IN VIEW");
+});
+
+test("the card's color: military first, then the window, then overhead", () => {
+  const [lat, lon] = at(home, mid, 6), alt = Math.round(home.elevM * 3.28 + 4000);
+  const draw = (chosen, ac = {}) => render({ ts, held: false, chosen: { hex: "a", kind: KIND.IN_VIEW, score: 700, alt, dCos: 10, reasons: [], status: "IN VIEW NOW",
+    look: lookAngles(view, lat, lon, alt), win: "main", ac: { hex: "a", flight: "TST42", t: "B738", alt_baro: alt, gs: 250, track: 90, lat, lon, ...ac }, ...chosen } }, view, "UTC");
+  // The top tag's frame: the pixel in the upper right corner.
+  const corner = (buf) => px(buf, W - 1 - MARGIN, MARGIN);
+  assert.ok(same(corner(draw({})), COLORS.amber), "main window: amber tag");
+  assert.ok(same(corner(draw({ win: "rare" })), COLORS.amber), "second window: amber tag");
+  assert.ok(same(corner(draw({ win: null, outside: true })), COLORS.blue), "outside: blue tag");
+  assert.ok(same(corner(draw({ win: null, outside: true }, { dbFlags: 1 })), COLORS.red), "military: red, wherever it is");
+});
+
+test("status wording and tags for one window", () => {
+  assert.equal(statusText({ status: "IN VIEW NOW", win: "main", countdownTo: null }, false, 0), "IN VIEW");
+  assert.equal(statusText({ status: "IN VIEW IN 0:45", countdownTo: 45_000, countdownLabel: "IN VIEW IN" }, false, 0), "VISIBLE IN 0:45");
 });

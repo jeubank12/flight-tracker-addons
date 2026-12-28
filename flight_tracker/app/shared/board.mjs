@@ -255,15 +255,26 @@ export function countdownText(ms, label = "IN VIEW IN") {
   return `${label} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** The board's wording for a countdown ("IN VIEW IN" reads "VISIBLE IN"). */
+const countdownWords = (label) => (!label || label === "IN VIEW IN" ? "VISIBLE IN" : label);
+
 /** The status line: a held card (its aircraft has stopped qualifying) never
  *  claims to be in view; a predicted arrival counts down to the given time. */
 export function statusText(c, held, nowTs) {
   if (held) return c.trail ? "CONTRAIL" : "OUT OF VIEW"; // a trail stays in the window after its plane has left
-  if (c.countdownTo) return countdownText(c.countdownTo - nowTs, c.countdownLabel);
+  if (c.countdownTo) return countdownText(c.countdownTo - nowTs, countdownWords(c.countdownLabel));
   if (c.trail && c.kind !== KIND.FLYOVER && c.kind !== KIND.EMERGENCY) return "CONTRAIL"; // look for the trail, not the plane
-  // Only what the rest of the card doesn't already say: the tag gives the
-  // kind, and no countdown or OUT OF VIEW means it's in view now.
-  return /^(LANDING|USAFA FLYOVER)/.test(c.status || "") ? c.status : "";
+  if (/^(LANDING|USAFA FLYOVER)/.test(c.status || "")) return c.status;
+  return c.win || c.outside ? "IN VIEW" : "";
+}
+
+/** The status line's color says what the plane is doing, not what it is. */
+function statusColor(text, c, tagColor) {
+  if (/^CONTRAIL/.test(text)) return COLORS.cyan;
+  if (text === "IN VIEW") return COLORS.green;
+  if (/^LANDING/.test(text)) return COLORS.blue;
+  if (text === "USAFA FLYOVER") return COLORS.red;
+  return tagColor; // OUT OF VIEW
 }
 
 export function renderIdle(cv, decision, tz, clockTs = null) {
@@ -283,96 +294,91 @@ function secondIsRight(view) {
 
 /** Margin kept clear on every edge (the frame covers it). */
 export const MARGIN = 2;
-const BIG_LOGO = 33;
 
 export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null) {
   const ac = c.ac;
-  const color = KIND_COLOR[c.kind] || COLORS.white;
   const callsign = flightLabel((ac.flight || ac.r || ac.hex || "").trim().toUpperCase());
   const L = MARGIN, R = W - 1 - MARGIN; // first and last usable columns
 
-  // Row 1: callsign (large when it fits) and the tag. A tag only says what
-  // nothing else on the card does: an emergency, military, aero club, landing.
+  // The card's color, first match: military (or an emergency), a window, overhead.
   const military = (ac.dbFlags & 1) === 1 && !/^N\d/.test(ac.r ?? "");
-  const squawking = ["7500", "7600", "7700"].includes(ac.squawk);
-  const tag = c.kind === KIND.EMERGENCY || squawking ? ac.squawk || "SOS"
-    : military || c.kind === KIND.FLYOVER || c.kind === KIND.MILITARY ? "MIL"
-    : { [KIND.AERO_CLUB]: "CLUB", [KIND.LANDING]: "COS" }[c.kind];
-  let tagW = 0;
-  if (tag) {
-    tagW = textWidth(tag) + 6;
-    const x0 = R + 1 - tagW, y0 = MARGIN, y1 = MARGIN + 10;
+  const squawking = c.kind === KIND.EMERGENCY || ["7500", "7600", "7700"].includes(ac.squawk);
+  const alarm = military || squawking || c.kind === KIND.FLYOVER || c.kind === KIND.MILITARY;
+  const color = alarm ? COLORS.red : c.outside ? COLORS.blue : COLORS.amber;
+  const faded = color.map((v) => Math.round(v * 0.55));
+
+  // Tags, upper right: where to look (LEFT or RIGHT window, or OVH), under an
+  // emergency code, CLUB or COS when there is one. Military is the color alone.
+  const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
+  const unseen = !c.win && c.entersIn == null && c.kind === KIND.FLYOVER;
+  const mainSide = view?.rare && !secondIsRight(view) ? "RIGHT" : "LEFT";
+  const place = c.outside || unseen ? "OVH"
+    : !view?.rare ? null // one window: nothing to tell apart
+    : second ? (mainSide === "LEFT" ? "RIGHT" : "LEFT") : mainSide;
+  const extra = squawking ? ac.squawk || "SOS" : { [KIND.AERO_CLUB]: "CLUB", [KIND.LANDING]: "COS" }[c.kind];
+  const tags = [extra, place].filter(Boolean);
+
+  const taken = []; // what stands on the right: { x, y, h }
+  tags.forEach((text, i) => {
+    const w = textWidth(text) + 6, x0 = R + 1 - w, y0 = MARGIN + i * 12, y1 = y0 + 10;
     cv.line(x0, y0, R, y0, color); cv.line(x0, y1, R, y1, color);
     cv.line(x0, y0, x0, y1, color); cv.line(R, y0, R, y1, color);
-    cv.text(x0 + 3, y0 + 2, tag, color);
-  }
-  // With no tag, an airline logo gets the corner at a larger size, unless the
-  // second window's picture is on that side.
+    cv.text(x0 + 3, y0 + 2, text, color);
+    taken.push({ x: x0, y: y0, h: 11 });
+  });
+
+  // Below the tags, the airline logo (the user's own image files, see
+  // logos.mjs) or else a silhouette of the aircraft's class (silhouettes.mjs).
   const airline = routeCallsign(ac.flight)?.slice(0, 3) ?? null;
   const logo = airline ? logos?.get(airline) : null;
-  const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
-  const onRight = second && secondIsRight(view);
-  const big = !!logo && !tag && !onRight;
-  const room = R + 1 - L - tagW - (big ? BIG_LOGO + 2 : 0) - 2;
+  const shape = logo ? null : classOf(ac);
+  const LOGO = { w: 25, h: 25, x: R - 24, y: tags.length > 1 ? 26 : tags.length ? 17 : 16 };
+  if (logo) drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
+  else if (shape) drawSilhouette(cv, shape, LOGO.x, LOGO.y, LOGO.w, LOGO.h, SILHOUETTE_COLOR);
+  if (logo || shape) taken.push(LOGO);
+  // Text in a row of this height stops before whatever stands to its right.
+  const rowEnd = (y, h = 7) => Math.min(R + 1, ...taken.filter((t) => y < t.y + t.h && y + h > t.y).map((t) => t.x - 2));
+
+  // Row 1: flight number, large when it fits.
+  const room = rowEnd(MARGIN, 14) - L;
   if (textWidth(callsign, 2) <= room) cv.text(L, MARGIN, callsign, COLORS.white, 2);
   else cv.text(L, MARGIN + 3, fit(callsign, room), COLORS.white, 1);
 
-  // Airline logo: the user's own image files (see logos.mjs). A small one sits
-  // below the tag; beside a second-window picture on the right it moves left of
-  // the picture.
-  const S = 21, PY = 28;                       // window picture size and top row
-  const PX = onRight ? R - S : L + 1;          // its left column (its frame is one outside)
-  const LS = big ? BIG_LOGO : 25;
-  const LOGO = { w: LS, h: LS, y: big ? MARGIN : onRight ? PY : 16, x: onRight ? PX - 3 - LS : R - LS + 1 };
-  let rightEdge = R + 1; // text on rows beside the logo stays left of this
-  // No logo: a generic silhouette of the aircraft's class instead (silhouettes.mjs).
-  const shape = logo ? null : classOf(ac);
-  if (logo) drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
-  else if (shape) drawSilhouette(cv, shape, LOGO.x, LOGO.y, LOGO.w, LOGO.h, SILHOUETTE_COLOR);
-  if (logo || shape) rightEdge = LOGO.x - 2;
-
-  // Row 2: type, then the route when it's known and fits where the aircraft
-  // actually is (see routes.mjs).
+  // Row 2: type (faded), then the route when it's known and fits where the
+  // aircraft actually is (see routes.mjs).
   const typeStr = typeName(ac.t).toUpperCase();
   const cs = routeCallsign(ac.flight);
   const route = cs ? routes?.get(cs) : null;
   const leg = route ? routeText(route, ac, () => false) : null; // airport codes
   const routeStr = leg ? leg.replace(/ → /, "→") : null;
-  const typeEnd = onRight ? R + 1 : rightEdge; // a logo left of the picture sits below this row
-  const typeRoom = typeEnd - L - (routeStr ? textWidth(` ${routeStr}`) + 1 : 0);
-  const typeX = cv.text(L, 18, fit(typeStr, typeRoom), COLORS.amber);
-  if (routeStr) cv.text(typeStr ? typeX + ADVANCE : L, 18, routeStr, COLORS.dim);
+  const typeRoom = rowEnd(18) - L - (routeStr ? textWidth(` ${routeStr}`) + 1 : 0);
+  const typeX = cv.text(L, 18, fit(typeStr, typeRoom), faded);
+  if (routeStr) cv.text(typeStr ? typeX + ADVANCE : L, 18, routeStr, color);
 
-  // Middle: the window picture (where the aircraft is, or the edge it will
-  // come in from), then direction, distance, altitude and speed. The second
-  // window's picture sits on the side of the board where that window is.
+  // Middle: the window picture, always on the left (where the aircraft is, or
+  // the edge it will come in from), then direction and distance, altitude, speed.
   const look = c.look && c.win ? c.look : c.entersLook || c.look;
   const wedge = second ? view.rare : view?.main;
-  const RADAR_R = 12;
+  const S = 21, PY = 28, RADAR_R = 12; // window picture size and top row
   if (c.outside && view) drawRadar(cv, L + RADAR_R, PY + RADAR_R - 1, RADAR_R, view, ac, trail, color, held);
-  else if (view && wedge) drawWindowView(cv, PX, PY, S, view, wedge, c, trail, color, held);
-  const tx = c.outside ? L + 2 * RADAR_R + 4 : onRight ? L : PX + S + 2;
-  const tEnd = onRight ? PX - 2 : R + 1;              // text stops before the picture
-  const besideLogo = Math.min(tEnd, rightEdge) - tx;  // rows next to the logo
-  const rate = ac.baro_rate ?? ac.geom_rate;
-  const trend = typeof rate === "number" ? (rate > 300 ? "↑" : rate < -300 ? "↓" : "") : "";
-  if (look) cv.text(tx, PY, fit(`${compassWord(look.az)} ${look.nm.toFixed(1)}NM`, besideLogo), COLORS.white);
-  else cv.text(tx, PY, fit(`${c.dCos.toFixed(1)}NM FROM COS`, besideLogo), COLORS.white);
-  cv.text(tx, PY + 8, fit(`${fmtAlt(c.alt)}${trend}`, besideLogo), COLORS.white);
-  if (typeof ac.gs === "number" && ac.gs >= 1) {
-    const kt = `${Math.round(ac.gs)}KT`, mph = `${Math.round(ac.gs * 1.15078)}MPH`;
-    const speedEnd = onRight ? Math.min(tEnd, rightEdge) : tEnd;
-    cv.text(tx, PY + 16, fit(textWidth(`${kt} ${mph}`) <= speedEnd - tx ? `${kt} ${mph}` : mph, speedEnd - tx), COLORS.amber);
-  }
+  else if (view && wedge) drawWindowView(cv, L + 1, PY, S, view, wedge, c, trail, color, held);
+  const tx = c.outside ? L + 2 * RADAR_R + 4 : L + S + 3;
+  const line = (y, text) => cv.text(tx, y, fit(text, rowEnd(y) - tx), COLORS.white);
+  line(PY, look ? `${compassWord(look.az)} ${look.nm.toFixed(1)}NM` : `${c.dCos.toFixed(1)}NM FROM COS`);
+  if (typeof c.alt === "number") line(PY + 8, `${Math.round(c.alt / 100) * 100}FT`);
+  if (typeof ac.gs === "number" && ac.gs >= 1) line(PY + 16, `${Math.round(ac.gs * 1.15078)}MPH`);
 
   // Footer: status (only when it says something the rest doesn't) and clock.
   const now = clockTs ?? ts;
   liveText(cv, { kind: "clock", align: "right", x: MARGIN, y: FOOTER_Y, color: COLORS.dim }, now, tz);
-  const statusColor = held ? color.map((v) => Math.round(v * 0.6)) : color;
-  if (!held && c.countdownTo) liveText(cv, { kind: "countdown", align: "left", x: MARGIN, y: FOOTER_Y, color: statusColor, toMs: c.countdownTo, text: c.countdownLabel }, now, tz);
+  const dimmed = (col) => (held ? col.map((v) => Math.round(v * 0.6)) : col);
+  if (!held && c.countdownTo) {
+    const text = countdownWords(c.countdownLabel);
+    liveText(cv, { kind: "countdown", align: "left", x: MARGIN, y: FOOTER_Y, color: text === "CONTRAIL" ? COLORS.cyan : COLORS.yellow, toMs: c.countdownTo, text }, now, tz);
+  }
   else {
     const st = statusText(c, held, now);
-    if (st) liveText(cv, { kind: "status", align: "left", x: MARGIN, y: FOOTER_Y, color: statusColor, text: st }, now, tz);
+    if (st) liveText(cv, { kind: "status", align: "left", x: MARGIN, y: FOOTER_Y, color: dimmed(statusColor(st, c, color)), text: st }, now, tz);
   }
 }
 

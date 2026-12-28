@@ -96,6 +96,14 @@ so a route only shows when the aircraft is near the leg it claims to be flying
 and heading, climbing or descending the right way for it. Other aircraft leave
 the line empty.
 
+## Card colors
+
+The tag in the upper right says where to look: LEFT (main window), RIGHT
+(second window) or OVH (visible outside only). The tag, plane type, route and
+map point share one color, the first that fits: red for military or an
+emergency, amber for either window, blue overhead. The bottom line is green
+IN VIEW, yellow VISIBLE IN with a countdown, or cyan CONTRAIL.
+
 ## Flight numbers
 
 Alaska, American, Delta, Southwest and United show the two-letter ticket number
@@ -107,8 +115,8 @@ other flight shows its callsign as the plane sends it.
 Put PNG files named by the airline's three-letter ICAO code (the start of its
 callsigns: `SWA.png`, `UAL.png`, `AAL.png`, ...) in `logo_dir`
 (default `/share/flight_tracker/logos`, created on start). They show in the
-board's top-right corner, scaled to fit 33x33 (25x25 under a MIL, emergency or other tag, or beside the
-second window's picture), and are picked up within a
+board's upper right, under the card's tag, scaled to fit 25x25, and are
+picked up within a
 minute of being added or changed. Transparent backgrounds work best: on an LED
 panel white is fully lit. Airlines without a file show nothing
 there. The add-on ships no logos; they are your own files. Without a logo the corner

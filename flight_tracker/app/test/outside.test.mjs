@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decide, scoreOutside, KIND } from "../shared/ranker.mjs";
-import { render, KIND_COLOR, W } from "../shared/board.mjs";
+import { render, COLORS, W } from "../shared/board.mjs";
 import { rng, makeWorld, midMain, plane, timeWhere, genRecords, SEED } from "./helpers.mjs";
 import { buildSnapshots } from "../shared/snapshots.mjs";
 
@@ -62,9 +62,9 @@ test("radar: the plane sits at the top when it is in the direction the board fac
   const find = (upDeg) => {
     const v = { ...view, upDeg };
     const d = run([[at(behind, 4)], [at(behind, 4)]], v)[1];
-    const px = render(d, v, "UTC"), c = KIND_COLOR[KIND.OUTSIDE];
+    const px = render(d, v, "UTC"), c = COLORS.blue;
     const ys = [];
-    for (let i = 0; i < px.length; i += 3) if (px[i] === c[0] && px[i + 1] === c[1] && px[i + 2] === c[2]) ys.push(Math.floor(i / 3 / W));
+    for (let i = 0; i < px.length; i += 3) if (i / 3 % W < 30 && px[i] === c[0] && px[i + 1] === c[1] && px[i + 2] === c[2]) ys.push(Math.floor(i / 3 / W));
     return ys.reduce((s, y) => s + y, 0) / ys.length;
   };
   assert.ok(find(behind) < 37, "ahead is up");
