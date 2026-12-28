@@ -82,6 +82,12 @@ function fit(s, maxPx) {
  */
 export const FOOTER_Y = 55;
 
+/** The value slot: one short reading chosen by the user (see entity.mjs),
+ *  above the clock. On a card it sits on this row, right-aligned. */
+export const SLOT_Y = FOOTER_Y - 9;
+export const SLOT_COLOR = [170, 162, 150];
+const SLOT_GAP = 7; // between the slot, the big clock and its note
+
 /** Draw (or, when collecting, record) one live element. Returns its width. */
 export function liveText(cv, spec, nowTs, tz) {
   if (cv.overlays) { cv.overlays.push(spec); return 0; }
@@ -299,10 +305,14 @@ function statusColor(text) {
  *  hiding traffic, or STARTING UP while the add-on hasn't seen enough to choose. */
 export function renderIdle(cv, decision, tz, clockTs = null) {
   const note = decision?.starting ? "STARTING UP" : decision?.wx?.label;
-  const y = note ? 8 : Math.floor((H - GLYPH_H * 3) / 2); // alone, the clock is centered
+  const slot = decision?.slot;
+  // Alone, or with only the value above it, the clock is centered; with all
+  // three, the same clock row leaves even gaps around it.
+  const y = note && !slot ? 8 : Math.floor((H - GLYPH_H * 3) / 2);
   liveText(cv, { kind: "clock", align: "center", y, scale: 3, color: COLORS.amber }, clockTs ?? decision?.ts ?? Date.now(), tz);
   const center = (text, y, color) => cv.text(Math.round((W - textWidth(text)) / 2), y, text, color);
-  if (note) center(note, 40, COLORS.dim);
+  if (slot) center(slot, note ? y - GLYPH_H - SLOT_GAP : 10, SLOT_COLOR);
+  if (note) center(note, slot ? y + GLYPH_H * 3 + SLOT_GAP : 40, COLORS.dim);
 }
 
 /** True when the second window lies clockwise (to the right, facing out) of the main one. */
@@ -314,7 +324,7 @@ function secondIsRight(view) {
 /** Margin kept clear on every edge (the frame covers it). */
 export const MARGIN = 2;
 
-export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null) {
+export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null, slot = null) {
   const ac = c.ac;
   const callsign = flightLabel((ac.flight || ac.r || ac.hex || "").trim().toUpperCase());
   const L = MARGIN, R = W - 1 - MARGIN; // first and last usable columns
@@ -346,6 +356,14 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
     taken.push({ x: x0, y: y0, h: 11 });
   });
 
+  // Above the clock, the value slot; a card with two tags has no room for it.
+  const value = tags.length < 2 ? slot : null;
+  if (value) {
+    const x = R + 1 - textWidth(value);
+    cv.text(x, SLOT_Y, value, SLOT_COLOR);
+    taken.push({ x, y: SLOT_Y, h: GLYPH_H });
+  }
+
   // Below the tags, centered, the airline logo (the user's own image files, see
   // logos.mjs) or else a silhouette of the aircraft's class (silhouettes.mjs).
   const airline = routeCallsign(ac.flight)?.slice(0, 3) ?? null;
@@ -353,7 +371,8 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const shape = logo ? null : classOf(ac);
   // Centered in the height between the tags (or the top) and the bottom line.
   const top = tags.length ? MARGIN + tags.length * 12 - 1 : MARGIN;
-  const LOGO = { w: 25, h: 25, x: R - 24, y: top + Math.floor((FOOTER_Y - top - 25) / 2) };
+  const bottom = value ? SLOT_Y - 1 : FOOTER_Y;
+  const LOGO = { w: 25, h: 25, x: R - 24, y: top + Math.floor((bottom - top - 25) / 2) };
   if (logo) drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
   else if (shape) drawSilhouette(cv, shape, LOGO.x, LOGO.y, LOGO.w, LOGO.h, SILHOUETTE_COLOR);
   if (logo || shape) taken.push(LOGO);
@@ -411,7 +430,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
  */
 export function render(decision, view, tz = "America/Denver", trail = null, clockTs = null, overlays = null, logos = null) {
   const cv = new Canvas(overlays);
-  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs, decision.routes, logos);
+  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs, decision.routes, logos, decision.slot);
   else renderIdle(cv, decision, tz, clockTs);
   return cv.px;
 }

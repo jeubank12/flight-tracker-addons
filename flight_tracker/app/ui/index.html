@@ -125,7 +125,7 @@ const FILTERS = {
 };
 
 let cfg = null, view = null, tz = "America/Denver";
-let snaps = [], decisions = [], idx = 0, mode = "live", playing = null, tailSeq = 0, follow = true;
+let snaps = [], decisions = [], idx = 0, mode = "live", playing = null, liveSlot = null, tailSeq = 0, follow = true;
 
 // ---------- data ----------
 function decideFrom(start) {
@@ -176,8 +176,9 @@ async function pollTail() {
   if (mode !== "live") return;
   try {
     const res = await fetch(`api/tail?after=${tailSeq}`);
-    const { records, seq } = await res.json();
+    const { records, seq, slot } = await res.json();
     tailSeq = seq ?? tailSeq;
+    liveSlot = slot ?? null;
     if (records.length) {
       const start = snaps.length;
       const fresh = stream.push(records);
@@ -281,7 +282,7 @@ function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp
 function drawBoard() {
   const d = decisions[idx];
   const live = mode === "live" && idx === snaps.length - 1;
-  drawLED(render(d, view, tz, trailFor(snaps, idx, d?.chosen?.hex), live ? Date.now() : null, null, logos));
+  drawLED(render(live ? { ...d, slot: liveSlot } : d, view, tz, trailFor(snaps, idx, d?.chosen?.hex), live ? Date.now() : null, null, logos));
 }
 
 function show(i) {

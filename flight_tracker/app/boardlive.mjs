@@ -11,7 +11,7 @@ const TRAIL_KEEP_MS = 3 * 60_000;
  * recent: records seen so far (oldest first), replayed when the view first
  * becomes available so the board starts with a full picture.
  */
-export function createBoardLive({ getView, tz, recent = () => [], getLogos = () => null }) {
+export function createBoardLive({ getView, tz, recent = () => [], getLogos = () => null, getSlot = () => null }) {
   let stream = null, prev = null, snaps = [], frame = null, seq = 0, view = null, polls = 0;
   // Shown from the start until the first poll is in (a restart takes a moment).
   const startup = encodeFrame({ seq: 0, ...boardFrame({ ts: Date.now(), chosen: null, starting: true }, null, tz) });
@@ -23,7 +23,7 @@ export function createBoardLive({ getView, tz, recent = () => [], getLogos = () 
     // A new card has to qualify on several polls, so an empty board means
     // nothing until then.
     const starting = ++polls < DEFAULT_TUNING.confirmPolls;
-    if (render) frame = encodeFrame({ seq: ++seq, ...boardFrame({ ...prev, starting }, view, tz, trailFor(snaps, snaps.length - 1, prev.chosen?.hex), getLogos()) });
+    if (render) frame = encodeFrame({ seq: ++seq, ...boardFrame({ ...prev, starting, slot: getSlot() }, view, tz, trailFor(snaps, snaps.length - 1, prev.chosen?.hex), getLogos()) });
   }
 
   return {

@@ -25,7 +25,7 @@ function send(res, status, body, type = "application/json", extra = {}) {
   res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-export function startServer({ port, opts, dir, writer, ring, getView, version, log, logos = null, profile = "home", vacationPort = null, vacationName = null }) {
+export function startServer({ port, opts, dir, writer, ring, getView, version, log, logos = null, getSlot = () => null, profile = "home", vacationPort = null, vacationName = null }) {
   const allowAny = process.env.FT_ALLOW_ANY === "1"; // tests only
   // The vacation recorder listens on loopback only; the home server is its
   // sole client, after Ingress has already checked the request.
@@ -285,7 +285,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         // buffer; repeats are harmless to a SnapshotStream).
         const after = Number(url.searchParams.get("after")) || 0;
         const items = ring.filter((r) => r.seq > after);
-        return send(res, 200, { records: items.map((r) => r.rec), seq: ring.length ? ring[ring.length - 1].seq : after });
+        return send(res, 200, { records: items.map((r) => r.rec), seq: ring.length ? ring[ring.length - 1].seq : after, slot: getSlot() });
       }
       return send(res, 404, { error: "not found" });
     } catch (e) {

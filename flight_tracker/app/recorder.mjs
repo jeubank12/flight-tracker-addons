@@ -13,6 +13,7 @@
 // earlier data. Oldest files are deleted once the total passes retention_mb.
 
 import { createBoardLive } from "./boardlive.mjs";
+import { createEntitySlot } from "./entity.mjs";
 import { createRouteLookup } from "./routelookup.mjs";
 import { createLogoStore } from "./logos.mjs";
 import { createBoardWatch } from "./boardwatch.mjs";
@@ -561,7 +562,7 @@ async function pollLoop(kind, opts, writer, stats, signal) {
 // Read from Home Assistant's own configuration so the coordinates never live
 // in this repo, the add-on options or the logs.
 
-export async function loadHome(log) {
+function supervisorToken() {
   // s6-overlay (the HA base image's init) can start CMD with a reset
   // environment; it keeps a copy of the container environment on disk.
   let token = process.env.SUPERVISOR_TOKEN || process.env.HASSIO_TOKEN;
@@ -569,6 +570,11 @@ export async function loadHome(log) {
     if (token) break;
     try { token = readFileSync(f, "utf8").trim(); } catch {}
   }
+  return token;
+}
+
+export async function loadHome(log) {
+  const token = supervisorToken();
   if (process.env.FT_HOME_JSON) return JSON.parse(process.env.FT_HOME_JSON); // tests only
   if (!token) {
     log("home location: no Supervisor token found (homeassistant_api off?); window section disabled");
@@ -688,7 +694,9 @@ export async function main() {
   let restored = [], routesReady = false; // today's routes from before a restart
   const logos = createLogoStore({ dir: opts.logo_dir || "/share/flight_tracker/logos", log }).start();
   const vacation = !isVacation && vacationValid(opts) ? startVacationChild(log) : null;
-  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => [...restored, ...ring.map((r) => r.rec)], getLogos: () => logos.get() });
+  // The vacation profile has no board, so it reads no entity.
+  const slot = createEntitySlot({ entityId: isVacation ? "" : opts.board_entity, token: supervisorToken(), log }).start();
+  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => [...restored, ...ring.map((r) => r.rec)], getLogos: () => logos.get(), getSlot: slot.get });
   writer.append = (rec) => {
     appendRecord(rec);
     ring.push({ seq: ++seq, rec });
@@ -803,7 +811,7 @@ export async function main() {
   });
   startServer({
     port: Number(process.env.FT_PORT) || 8099, opts, dir, writer, ring,
-    getView: () => view, version: VERSION, log, logos,
+    getView: () => view, version: VERSION, log, logos, getSlot: slot.get,
     profile: isVacation ? "vacation" : "home",
     vacationPort: !isVacation && vacationValid(opts) ? VACATION_PORT : null,
     vacationName: opts.vacation_name || "Vacation",
