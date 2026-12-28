@@ -1,16 +1,16 @@
-// A layered alternative to the OVH fallback in ranker.mjs (the card shown when
-// nothing qualifies for a window), kept beside it only so the two can be
-// compared on recordings. Nothing on the board uses it.
+// The OVH card: what to show when nothing qualifies for a window (the windows
+// keep their scoring, in ranker.mjs). The first layer with a plane wins:
 //
-//   2  big enough to see, or high enough to be trailing
+//   1  an emergency squawk
+//   2  big enough to see, or high enough to be trailing (near the sun, or else
+//      high enough above the horizon for its distance)
 //   3  anything else high enough above the horizon for its distance
 //
-// (Layer 1 is the windows, which keep their scoring.) Within a layer the
-// closest and lowest, by straight-line distance, wins.
+// Within a layer the closest and lowest, by straight-line distance, wins.
 
-import { HIGH_FT, lookAngles, seeRangeNm } from "./geo.mjs";
+import { HIGH_FT, PLACES, distanceNm, lookAngles, seeRangeNm, sunEffect } from "./geo.mjs";
 import { isDark, sunSeparationDeg } from "./sun.mjs";
-import { KIND } from "./ranker.mjs";
+import { KIND, landingCos } from "./ranker.mjs";
 
 export const LAYERS = {
   nearNm: 10, nearElDeg: 5,     // minimum angle up to this distance...
@@ -40,14 +40,23 @@ export function layerOf(ac, view, ts) {
   if (look.el < floor) return null;
   if (view.wx && (alt >= view.wx.ceilingMsl || look.nm > view.wx.visNm)) return null;
 
+  const emergency = ["7500", "7600", "7700"].includes(ac.squawk);
   const contrail = look.nm <= (view.contrailNm ?? 35) ? contrailValue(view, look, alt, ts) : 0;
   const sep = sunSeparationDeg(view.home, ts, look.az, look.el);
   if (contrail !== 2 && sep !== null && sep < (view.sunDeg ?? 25)) return null; // lost in the glare
-  const layer = contrail || look.nm <= seeRangeNm(view, ac, ts, look) ? 2 : look.el >= minElFor(look.nm) ? 3 : null;
+  const sightNm = seeRangeNm(view, ac, ts, look);
+  const highEnough = look.el >= minElFor(look.nm);
+  // A plane that only might be trailing still has to be high enough up.
+  const layer = emergency && (look.nm <= sightNm || contrail) ? 1
+    : look.nm <= sightNm || contrail === 2 || (contrail === 1 && highEnough) ? 2
+    : highEnough && !contrail ? 3 : null;
   if (!layer) return null;
   const slant = Math.hypot(look.nm, Math.max(0, alt * 0.3048 - view.home.elevM) / 1852);
-  return { hex: ac.hex, ac, alt, look, slant, layer, contrail, kind: KIND.OUTSIDE, outside: true, score: Math.round(1000 - slant),
-    status: "", countdownTo: null, countdownLabel: null, trail: contrail === 2, reasons: [`layer ${layer}, ${slant.toFixed(1)} nm away`], win: null };
+  return { hex: ac.hex, ac, alt, look, slant, layer, contrail, sightNm, kind: KIND.OUTSIDE, outside: true,
+    score: Math.round(1000 - slant), status: "", countdownTo: null, countdownLabel: null,
+    trail: sunEffect(view, look, alt, ts) === "lit", landing: landingCos(ac, alt),
+    reasons: [`OVH layer ${layer}: ${look.el.toFixed(0)}° up, ${slant.toFixed(1)} nm away`], win: null, entersIn: null, entersLook: null,
+    dUsafa: distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon), dCos: distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) };
 }
 
 /** Same shape as the OVH picker in ranker.mjs, so decide() can use either. */

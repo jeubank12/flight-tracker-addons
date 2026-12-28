@@ -11,9 +11,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDayBounds, localDayOf, readRecords, utcHourFiles } from "./digest.mjs";
 import { lookAngles, windowFor, seeRangeNm, distanceNm, bearingDeg, PLACES } from "./shared/geo.mjs";
-import { decide, scoreAircraft, DEFAULT_TUNING } from "./shared/ranker.mjs";
+import { decide, decideOutside, scoreAircraft, DEFAULT_TUNING } from "./shared/ranker.mjs";
 import { buildSnapshots, switchStats } from "./shared/snapshots.mjs";
-import { decideLayered } from "./shared/layers.mjs";
 import { composite, decodeFrame } from "./shared/boardfeed.mjs";
 import { W, H } from "./shared/board.mjs";
 import { encodePng } from "./png.mjs";
@@ -244,8 +243,8 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         return send(res, 200, { day, tuning, sight: v?.sightFtPerMile, snapshots: decisions.length, ...switchStats(decisions), trace: want ? trace : undefined, cards });
       }
       if (p === "/api/compare") {
-        // Diagnostic: the cards shown with the scored OVH fallback (live) and the
-        // layered one (layers.mjs). ?day=YYYY-MM-DD[&from=HH:MM&to=HH:MM]
+        // Diagnostic: the cards shown with the earlier, scored OVH pick and the
+        // live, layered one (layers.mjs). ?day=YYYY-MM-DD[&from=HH:MM&to=HH:MM]
         const day = url.searchParams.get("day") || "";
         const v = getView();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !v) return send(res, 400, { error: "day=YYYY-MM-DD and a window view required" });
@@ -267,8 +266,8 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         };
         let a = null, b = null;
         for (const snap of buildSnapshots(records)) {
-          a = decide(snap, v, a);
-          b = decide(snap, v, b, DEFAULT_TUNING, decideLayered);
+          a = decide(snap, v, a, DEFAULT_TUNING, decideOutside);
+          b = decide(snap, v, b);
           add(runs.scored, snap.ts, a.chosen, a.chosen?.kind);
           add(runs.layered, snap.ts, b.chosen, b.chosen?.layer ? `ovh-layer${b.chosen.layer}` : b.chosen?.kind);
         }

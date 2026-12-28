@@ -71,10 +71,10 @@ test("radar: the plane sits at the top when it is in the direction the board fac
   assert.ok(find(mid) > 41, "behind is down");
 });
 
-test("an outside card isn't started for an aircraft about to go out of sight", () => {
+test("a plane visible now takes the OVH card even if it will soon be out of sight", () => {
   const leaving = at(behind, 8, { gs: 480, track: behind, alt_baro: Math.round(ground + 5000) });
   assert.ok(scoreOutside(leaving, view, day), "control: visible now");
-  assert.equal(run([[leaving], [leaving], [leaving]]).at(-1).chosen, null);
+  assert.equal(run([[leaving], [leaving]]).at(-1).chosen?.hex, leaving.hex);
 });
 
 test("a countdown to the window waits for a new outside card; a visible aircraft doesn't", () => {

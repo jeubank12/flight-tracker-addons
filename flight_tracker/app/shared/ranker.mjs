@@ -8,6 +8,7 @@ import { floorAt } from "./contrail.mjs";
 import { distanceNm, bearingDeg, inWedge, lookAngles, windowFor, canSee, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
 import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
+import { decideLayered } from "./layers.mjs";
 
 export const KIND = {
   MILITARY: "military", FLYOVER: "flyover", EMERGENCY: "emergency", IN_VIEW: "in-view",
@@ -84,7 +85,7 @@ function predict(ac, alt, seconds) {
 
 /** Descending into COS: low, near, coming down, and headed for the field or
  *  lined up with one of its runways. */
-function landingCos(ac, alt) {
+export function landingCos(ac, alt) {
   const rate = ac.baro_rate ?? ac.geom_rate ?? 0;
   if (rate >= -300 || alt >= PLACES.cos.elevFt + 5000 || isGlider(ac) || typeof ac.track !== "number") return false;
   if (distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) >= 15) return false;
@@ -252,10 +253,10 @@ function staysOutside(c, view, ts, s) {
   return !p || scoreOutside({ ...c.ac, lat: p.lat, lon: p.lon, alt_geom: p.alt }, view, ts + s * 1000) !== null;
 }
 
-/** Pick the outside card: the best score seen on two polls in a row that will
+/** The earlier outside pick, by score, kept for /api/compare: the best score seen on two polls in a row that will
  *  still be visible in a minute. It then stays: only a much better aircraft
  *  replaces it, and not soon. */
-function decideOutside(snapshot, view, prev, t) {
+export function decideOutside(snapshot, view, prev, t) {
   const ts = snapshot.ts;
   const list = (snapshot.ac || []).map((ac) => scoreOutside(ac, view, ts)).filter(Boolean).sort((a, b) => b.score - a.score);
   const streaks = {};
@@ -303,7 +304,7 @@ export const DEFAULT_TUNING = {
  * qualifying (edge of the window, a missed poll, a prediction that flickers),
  * and a different aircraft only takes over when it is clearly better.
  */
-export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNING, pickOutside = decideOutside) {
+export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNING, pickOutside = decideLayered) {
   // An outside card is only a filler: the window logic treats it as an idle board.
   const prev = prevAny?.chosen?.outside ? { ...prevAny, chosen: null, lastQualified: null } : prevAny;
   const t = { ...DEFAULT_TUNING, ...tuning };
