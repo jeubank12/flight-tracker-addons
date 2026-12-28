@@ -62,7 +62,7 @@ which zcat and Python's `gzip` module both handle).
 | `view_outside` | true | When nothing qualifies for the window, show the best aircraft visible outside in any other direction, on a top-down radar (edge 20 nm, inner ring 5 nm, window directions shaded). Anything for the window replaces it at once. |
 | `view_outside_min_elevation_deg` | 5 | How far above level an aircraft must be to count as visible outside, to clear trees and roofs. |
 | `view_window_top_deg` | 25 | How high the top of the window reaches, in degrees above level from where you sit. Sets the vertical scale of the board's window picture. |
-| `view_high_min_elevation_deg` | 20 | By day, traffic above 20,000 ft only counts when at least this high in the sky (and close enough to see by size): a contrail is never assumed (except near the sun, below). |
+| `view_high_min_elevation_deg` | 20 | By day, traffic above 20,000 ft only counts when at least this high in the sky (and close enough to see by size): a contrail is never assumed (except near the sun, below). Once such a plane is showing in a window, its card stays until it leaves the window or gets down to 10°, unless a better plane takes over. |
 | `view_sun_deg` | 25 | By day, aircraft below 20,000 ft within this many degrees of the sun are treated as lost in the glare. 0 turns this off. |
 | `view_contrail_floor_ft` | 28000 | Contrails only count above this altitude when the upper-air forecast isn't available. Normally the add-on works the height out each hour from forecast temperatures (Open-Meteo) as where the air is colder than `view_contrail_max_temp_c`. |
 | `view_contrail_max_temp_c` | -45 | How cold the air must be for a jet to leave a trail. |

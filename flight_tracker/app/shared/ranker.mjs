@@ -5,7 +5,7 @@
 // Output: scored candidates with human-readable reasons, and a chosen card.
 
 import { floorAt } from "./contrail.mjs";
-import { distanceNm, bearingDeg, lookAngles, windowFor, canSee, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
+import { distanceNm, bearingDeg, inWedge, lookAngles, windowFor, canSee, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
 import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
 
@@ -224,6 +224,28 @@ export function scoreOutside(ac, view, ts = null) {
     dUsafa: distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon), dCos: distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) };
 }
 
+// A high plane already showing in a window keeps its card down to this angle.
+const KEEP_HIGH_EL_DEG = 10;
+
+/** The card for a high plane that was already showing in a window and no longer
+ *  qualifies as a new one: it stays in view until it leaves the window or gets
+ *  low, however far off and wherever the sun is. Null otherwise. */
+function keepHigh(was, ac, view, ts) {
+  if (!view || !ac || !was.win || was.outside || was.countdownTo || isDark(view.home, ts)) return null;
+  const alt = altitudeOf(ac);
+  const floor = Math.max(HIGH_FT, view.contrailFloorFt ?? 28000);
+  if (alt === null || alt < floor || typeof ac.lat !== "number") return null;
+  const look = lookAngles(view, ac.lat, ac.lon, alt);
+  const win = inWedge(look.az, view.main) ? "main" : inWedge(look.az, view.rare) ? "rare" : null;
+  if (!win || look.el > view.maxEl || look.el < KEEP_HIGH_EL_DEG) return null;
+  if (view.wx && (alt >= view.wx.ceilingMsl || look.nm > view.wx.visNm)) return null;
+  const sun = sunEffect(view, look, alt, ts);
+  if (sun === "glare") return null;
+  // Scored as any high plane in the window, so a better one takes over.
+  return { ...was, ac, alt, look, win, score: Math.round(250 + look.el * 3), kind: KIND.CONTRAIL, status: "HIGH OVERHEAD",
+    countdownTo: null, countdownLabel: null, trail: sun === "lit", reasons: [`still in the window, ${look.el.toFixed(1)}° up`] };
+}
+
 /** Whether an aircraft will still be visible outside `s` seconds from now. */
 function staysOutside(c, view, ts, s) {
   const p = predict(c.ac, c.alt, s);
@@ -304,6 +326,13 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
     const v = shown ? { ...view, contrailSunDeg: (view.contrailSunDeg ?? 50) + KEEP_TRAIL_DEG } : view;
     const c = scoreAircraft(ac, v, ts, local);
     if (c) cands.push(c);
+  }
+  if (prev?.chosen) {
+    const i = cands.findIndex((c) => c.hex === prev.chosen.hex);
+    if (i < 0 || cands[i].score < t.minScore) {
+      const kept = keepHigh(prev.chosen, (snapshot.ac || []).find((a) => a.hex === prev.chosen.hex), view, ts);
+      if (kept) cands.splice(i < 0 ? cands.length : i, i < 0 ? 0 : 1, kept);
+    }
   }
   cands.sort((a, b) => b.score - a.score);
   // Count consecutive qualifying polls so a one-poll blip can't take the board.
