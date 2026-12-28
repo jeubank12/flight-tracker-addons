@@ -327,12 +327,14 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
     taken.push({ x: x0, y: y0, h: 11 });
   });
 
-  // Below the tags, the airline logo (the user's own image files, see
+  // Below the tags, centered, the airline logo (the user's own image files, see
   // logos.mjs) or else a silhouette of the aircraft's class (silhouettes.mjs).
   const airline = routeCallsign(ac.flight)?.slice(0, 3) ?? null;
   const logo = airline ? logos?.get(airline) : null;
   const shape = logo ? null : classOf(ac);
-  const LOGO = { w: 25, h: 25, x: R - 24, y: tags.length > 1 ? 26 : tags.length ? 17 : 16 };
+  // Centered in the height between the tags (or the top) and the bottom line.
+  const top = tags.length ? MARGIN + tags.length * 12 - 1 : MARGIN;
+  const LOGO = { w: 25, h: 25, x: R - 24, y: top + Math.floor((FOOTER_Y - top - 25) / 2) };
   if (logo) drawImage(cv, logo, LOGO.x, LOGO.y, LOGO.w, LOGO.h);
   else if (shape) drawSilhouette(cv, shape, LOGO.x, LOGO.y, LOGO.w, LOGO.h, SILHOUETTE_COLOR);
   if (logo || shape) taken.push(LOGO);

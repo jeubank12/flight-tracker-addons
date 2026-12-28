@@ -115,7 +115,7 @@ other flight shows its callsign as the plane sends it.
 Put PNG files named by the airline's three-letter ICAO code (the start of its
 callsigns: `SWA.png`, `UAL.png`, `AAL.png`, ...) in `logo_dir`
 (default `/share/flight_tracker/logos`, created on start). They show in the
-board's upper right, under the card's tag, scaled to fit 25x25, and are
+board's right side, centered below the card's tag, scaled to fit 25x25, and are
 picked up within a
 minute of being added or changed. Transparent backgrounds work best: on an LED
 panel white is fully lit. Airlines without a file show nothing
