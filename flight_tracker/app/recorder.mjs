@@ -23,11 +23,11 @@ import { gzipSync } from "node:zlib";
 import * as childProcess from "node:child_process";
 import { promises as fs, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { writeDigest, localDayOf, localHourOf, parseWedge } from "./digest.mjs";
+import { writeDigest, localDayOf, localDayBounds, localHourOf, parseWedge, readRecords, utcHourFiles } from "./digest.mjs";
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.22.4";
+const VERSION = "0.23.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -685,9 +685,10 @@ export async function main() {
   const appendRecord = writer.append.bind(writer);
   // The physical board's logic runs here continuously (see boardlive.mjs).
   let view = null;
+  let restored = [], routesReady = false; // today's routes from before a restart
   const logos = createLogoStore({ dir: opts.logo_dir || "/share/flight_tracker/logos", log }).start();
   const vacation = !isVacation && vacationValid(opts) ? startVacationChild(log) : null;
-  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => ring.map((r) => r.rec), getLogos: () => logos.get() });
+  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => [...restored, ...ring.map((r) => r.rec)], getLogos: () => logos.get() });
   writer.append = (rec) => {
     appendRecord(rec);
     ring.push({ seq: ++seq, rec });
@@ -695,7 +696,7 @@ export async function main() {
     while (ring.length && ring[0].rec.ts < cutoff) ring.shift();
     try { board.push(rec); } catch (e) { log(`board: ${e.message}`); }
     // Routes for the card on the board and the ones likely to be next.
-    if (rec.kind === "point") {
+    if (rec.kind === "point" && routesReady) {
       const d = board.decision();
       if (d?.chosen) routes.want(d.chosen.ac?.flight);
       for (const c of d?.candidates || []) if (c.score >= 140) routes.want(c.ac?.flight);
@@ -705,6 +706,18 @@ export async function main() {
     append: (rec) => writer.append(rec), userAgent: () => userAgent(opts), dayOf: (ts) => localDayOf(ts, opts.timezone), log,
     baseUrl: process.env.FT_ROUTE_URL || undefined, standingUrl: process.env.FT_STANDING_URL || undefined,
   });
+  restoreRoutes().catch((e) => log(`routes: could not reload today's: ${e.message}`)).finally(() => { routesReady = true; });
+  async function restoreRoutes() {
+    const [start, end] = localDayBounds(localDayOf(Date.now(), opts.timezone), opts.timezone);
+    const found = [];
+    for (const f of utcHourFiles(dir, start, end)) {
+      try { await fs.access(f); } catch { continue; }
+      for await (const rec of readRecords(f)) if (rec.kind === "route") found.push(rec);
+    }
+    restored = routes.restore(found);
+    for (const rec of restored) board.push(rec);
+    if (restored.length) log(`routes: ${restored.length} reloaded from today's recordings`);
+  }
   const stats = {
     version: VERSION,
     started: new Date().toISOString(),

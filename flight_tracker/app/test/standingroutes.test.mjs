@@ -69,3 +69,36 @@ test("a route flown the wrong way isn't shown; the second source is used instead
   assert.equal(leg({ stops: [LAX, ORD], alt: [ORD, LAX] }, over), "ORD-LAX");
   assert.equal(leg({ stops: [], alt: [ORD, LAX] }, over), "ORD-LAX");
 });
+
+test("a failing second source is paused for every flight, and repeats aren't recorded", async (t) => {
+  const standingUrl = await serve(t, files([]));
+  let asked = 0, now = 1e12;
+  const bad = await serve(t, (q, r) => { asked++; r.writeHead(502); r.end(); });
+  const out = [];
+  const lookup = createRouteLookup({ append: (r) => out.push(r), userAgent: () => "test", dayOf: () => "d", baseUrl: bad, standingUrl, now: () => now });
+  const settle = () => new Promise((ok) => setTimeout(ok, 1800));
+  for (const cs of ["SWA1290", "SWA129", "UAL1", "UAL2"]) { lookup.want(cs); await settle(); }
+  assert.equal(asked, 3, "the fourth flight doesn't reach it");
+  const n = out.length;
+  now += 6 * 60_000;
+  lookup.want("SWA1290"); await settle();
+  assert.equal(out.length, n, "the same answer isn't recorded twice");
+  assert.equal(asked, 3, "still paused");
+  now += 30 * 60_000;
+  lookup.want("SWA1290"); await settle();
+  assert.equal(asked, 4, "asked again after the pause");
+});
+
+test("routes from before a restart are reused, unless a source was still to be asked", async (t) => {
+  let asked = 0;
+  const url = await serve(t, (q, r) => { asked++; r.writeHead(404); r.end(); });
+  const lookup = createRouteLookup({ append: () => {}, userAgent: () => "test", dayOf: () => "d", baseUrl: url, standingUrl: url });
+  const rec = (callsign, o = {}) => ({ ts: 1, kind: "route", callsign, stops: [], ...o });
+  assert.equal(lookup.restore([rec("SWA1290"), rec("UAL1", { partial: true }), { ts: 1, kind: "point", ac: [] }]).length, 2);
+  lookup.want("SWA1290");
+  await new Promise((ok) => setTimeout(ok, 300));
+  assert.equal(asked, 0, "already answered");
+  lookup.want("UAL1");
+  await new Promise((ok) => setTimeout(ok, 300));
+  assert.ok(asked > 0, "asked again");
+});

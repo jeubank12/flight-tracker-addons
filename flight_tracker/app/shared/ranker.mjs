@@ -5,7 +5,7 @@
 // Output: scored candidates with human-readable reasons, and a chosen card.
 
 import { floorAt } from "./contrail.mjs";
-import { distanceNm, lookAngles, windowFor, canSee, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
+import { distanceNm, bearingDeg, lookAngles, windowFor, canSee, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
 import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
 
@@ -80,6 +80,16 @@ function predict(ac, alt, seconds) {
   const [lat, lon] = travel(ac.lat, ac.lon, ac.track, (ac.gs * seconds) / 3600);
   const rate = ac.baro_rate ?? ac.geom_rate ?? 0;
   return { lat, lon, alt: alt + (rate * seconds) / 60 };
+}
+
+/** Descending into COS: low, near, coming down, and headed for the field or
+ *  lined up with one of its runways. */
+function landingCos(ac, alt) {
+  const rate = ac.baro_rate ?? ac.geom_rate ?? 0;
+  if (rate >= -300 || alt >= PLACES.cos.elevFt + 5000 || isGlider(ac) || typeof ac.track !== "number") return false;
+  if (distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) >= 15) return false;
+  const off = Math.abs(((ac.track - bearingDeg(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) + 540) % 360) - 180);
+  return off < 45 || cosRunway(ac.track) !== null;
 }
 
 /** Score one aircraft. Returns null when it isn't worth the board at all. */
@@ -187,7 +197,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   // can count down every second instead of in steps of the poll interval.
   const countdownLabel = /^(IN VIEW IN|CONTRAIL) \d/.test(status ?? "") ? status.replace(/ \d+:\d+$/, "") : null;
   const countdownTo = ts && entersIn !== null && countdownLabel ? ts + entersIn * 1000 : null;
-  return { sightNm, hex: ac.hex, score: Math.round(score), kind, status, countdownTo, countdownLabel, trail: !!win && sun === "lit", reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
+  return { sightNm, landing: !kaffLocal && landingCos(ac, alt), hex: ac.hex, score: Math.round(score), kind, status, countdownTo, countdownLabel, trail: !!win && sun === "lit", reasons, ac, alt, look, win, entersIn, entersLook, dUsafa, dCos };
 }
 
 /**
@@ -208,7 +218,7 @@ export function scoreOutside(ac, view, ts = null) {
   if (NOTABLE.has(ac.t) || military) s += highByDay ? HIGH_BONUS : LOW_BONUS;
   if (emergency) s += 350;
   const score = Math.round(s);
-  return { sightNm: seeRangeNm(view, ac, ts, look), hex: ac.hex, score, kind: KIND.OUTSIDE, status: "", countdownTo: null, countdownLabel: null, trail: sunEffect(view, look, alt, ts) === "lit",
+  return { sightNm: seeRangeNm(view, ac, ts, look), landing: landingCos(ac, alt), hex: ac.hex, score, kind: KIND.OUTSIDE, status: "", countdownTo: null, countdownLabel: null, trail: sunEffect(view, look, alt, ts) === "lit",
     reasons: [`visible outside, ${look.el.toFixed(0)}° up, ${look.nm.toFixed(1)} nm (${score})`],
     ac, alt, look, win: null, entersIn: null, entersLook: null, outside: true,
     dUsafa: distanceNm(ac.lat, ac.lon, PLACES.usafa.lat, PLACES.usafa.lon), dCos: distanceNm(ac.lat, ac.lon, PLACES.cos.lat, PLACES.cos.lon) };

@@ -282,15 +282,15 @@ export function statusText(c, held, nowTs, view = null) {
   if (held) return c.trail ? "CONTRAIL" : "OUT OF VIEW"; // a trail stays in the window after its plane has left
   if (c.countdownTo) return countdownText(c.countdownTo - nowTs, countdownWords(c, view));
   if (c.trail && c.kind !== KIND.FLYOVER && c.kind !== KIND.EMERGENCY) return "CONTRAIL"; // look for the trail, not the plane
-  if (/^(LANDING|USAFA FLYOVER)/.test(c.status || "")) return c.status;
-  return c.win || c.outside ? "IN VIEW" : "";
+  if (c.status === "USAFA FLYOVER") return c.status;
+  if (!c.win && !c.outside) return "";
+  return c.landing ? "LANDING COS" : "IN VIEW";
 }
 
 /** The status line's color says what the plane is doing, not what it is. */
 function statusColor(text) {
   if (/^CONTRAIL/.test(text)) return COLORS.cyan;
-  if (text === "IN VIEW") return COLORS.green;
-  if (/^LANDING/.test(text)) return COLORS.blue;
+  if (text === "IN VIEW" || text === "LANDING COS") return COLORS.green;
   if (text === "USAFA FLYOVER") return COLORS.red;
   return COLORS.white; // OUT OF VIEW: nothing to look for, so no state color
 }
@@ -326,14 +326,14 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   const faded = color.map((v) => Math.round(v * 0.55));
 
   // Tags, upper right: where to look (LEFT or RIGHT window, or OVH), under an
-  // emergency code, CLUB or COS when there is one. Military is the color alone.
+  // emergency code or CLUB when there is one. Military is the color alone.
   const second = (c.win === "rare" || (!c.win && c.kind === KIND.SECOND)) && !!view?.rare;
   const unseen = !c.win && c.entersIn == null && c.kind === KIND.FLYOVER;
   const mainSide = view?.rare && !secondIsRight(view) ? "RIGHT" : "LEFT";
   const place = c.outside || unseen ? "OVH"
     : !view?.rare ? null // one window: nothing to tell apart
     : second ? (mainSide === "LEFT" ? "RIGHT" : "LEFT") : mainSide;
-  const extra = squawking ? ac.squawk || "SOS" : { [KIND.AERO_CLUB]: "CLUB", [KIND.LANDING]: "COS" }[c.kind];
+  const extra = squawking ? ac.squawk || "SOS" : c.kind === KIND.AERO_CLUB ? "CLUB" : null;
   const tags = [extra, place].filter(Boolean);
 
   const taken = []; // what stands on the right: { x, y, h }

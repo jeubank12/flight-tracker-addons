@@ -139,7 +139,7 @@ test("the arrival countdown ticks with the clock, not with the polls", async () 
 test("a held card never says IN VIEW NOW", async () => {
   const c = { status: "IN VIEW NOW", countdownTo: null };
   assert.equal(statusText({ ...c, win: "main" }, false, ts), "IN VIEW");
-  assert.equal(statusText({ status: "LANDING RWY 35" }, false, ts), "LANDING RWY 35", "the runway is news");
+  assert.equal(statusText({ status: "LANDING RWY 35", win: "main", landing: true }, false, ts), "LANDING COS", "landing is news");
   assert.equal(statusText(c, true, ts), "OUT OF VIEW");
   assert.equal(statusText({ status: "IN VIEW IN 0:30", countdownTo: ts + 30_000 }, true, ts), "OUT OF VIEW", "a held prediction neither");
   // And the drawn card changes accordingly.
@@ -203,4 +203,12 @@ test("a countdown for a plane crossing from the second window names the side", (
   assert.equal(text(card(150, "rare", { countdownLabel: "CONTRAIL" })), "CONTRAIL 0:45");
   assert.equal(text(card(127), { main: [95, 119] }), "VISIBLE IN 0:45", "one window");
   assert.equal(text(card(65, "rare"), { main: [95, 119], rare: [40, 80] }), "RIGHT IN 0:45", "second window on the left");
+});
+
+test("a plane in view and landing at COS says so in green, with no COS tag", () => {
+  const card = { status: "IN VIEW NOW", win: "main", countdownTo: null, landing: true };
+  assert.equal(statusText(card, false, 0), "LANDING COS");
+  assert.equal(statusText({ ...card, win: null, outside: true }, false, 0), "LANDING COS");
+  assert.equal(statusText(card, true, 0), "OUT OF VIEW");
+  assert.equal(statusText({ ...card, countdownTo: 45_000, countdownLabel: "IN VIEW IN" }, false, 0), "VISIBLE IN 0:45");
 });

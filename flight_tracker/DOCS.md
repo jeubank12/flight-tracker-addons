@@ -104,7 +104,8 @@ map point share one color, the first that fits: red for military or an
 emergency, amber for either window, blue overhead. The bottom line is green
 IN VIEW, yellow VISIBLE IN with a countdown (LEFT IN for a plane crossing from
 the right window), or cyan CONTRAIL.
-OUT OF VIEW and the clock are white, like the flight number.
+OUT OF VIEW and the clock are white, like the flight number. A plane in view
+that is descending into COS reads LANDING COS, in green, instead of IN VIEW.
 
 ## Flight numbers
 
