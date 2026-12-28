@@ -137,7 +137,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
       s += 40 * (profileFactor(ac, look) ?? 0.5); // side-on is easier to see
       take(s, KIND.IN_VIEW, "IN VIEW NOW", `in the window, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
     } else {
-      if (sun === "lit") take(250 + Math.max(0, 35 - look.nm) * 3 + (notable ? 80 : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
+      if (sun === "lit") take(250 + Math.max(0, 55 - look.nm) * 2 + (notable ? 80 : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
       else take(250 + look.el * 3 + (notable ? 80 : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
     }
   } else if (entersIn !== null) {
