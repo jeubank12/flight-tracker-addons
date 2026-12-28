@@ -281,7 +281,7 @@ export const DEFAULT_TUNING = {
  * qualifying (edge of the window, a missed poll, a prediction that flickers),
  * and a different aircraft only takes over when it is clearly better.
  */
-export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNING) {
+export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNING, pickOutside = decideOutside) {
   // An outside card is only a filler: the window logic treats it as an idle board.
   const prev = prevAny?.chosen?.outside ? { ...prevAny, chosen: null, lastQualified: null } : prevAny;
   const t = { ...DEFAULT_TUNING, ...tuning };
@@ -360,7 +360,7 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
   }
   let outsideStreaks, shown = cands.slice(0, 8);
   if (view?.outside) {
-    const o = decideOutside(snapshot, view, prevAny, t);
+    const o = pickOutside(snapshot, view, prevAny, t);
     outsideStreaks = o.streaks;
     const was = prevAny?.chosen?.outside ? prevAny : null;
     const staying = was && o.chosen?.hex === was.chosen.hex;
