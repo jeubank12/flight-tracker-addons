@@ -102,10 +102,12 @@ test("nothing is drawn in the 2-pixel margin, whatever the card", () => {
   }
 });
 
-test("idle screen shows the weather limit instead of QUIET SKIES", () => {
-  const withWx = render({ ts, chosen: null, nearby: 3, wx: { label: "OVERCAST 4000FT" } }, view, "UTC");
-  const clear = render({ ts, chosen: null, nearby: 3, wx: null }, view, "UTC");
-  assert.ok(!Buffer.from(withWx).equals(Buffer.from(clear)), "the label changes the idle screen");
+test("the idle screen is just the clock, plus a weather limit or STARTING UP", () => {
+  const below = (d) => { const buf = render({ ts, chosen: null, nearby: 3, ...d }, view, "UTC"); return Buffer.from(buf.subarray(32 * W * 3)); };
+  const clear = below({ wx: null });
+  assert.ok(clear.every((v) => v === 0), "no aircraft count, no QUIET SKIES");
+  assert.ok(below({ wx: { label: "OVERCAST 4000FT" } }).some((v) => v > 0), "the weather limit shows");
+  assert.ok(below({ starting: true }).some((v) => v > 0), "starting up shows");
 });
 
 test("the clock shows the time it is given, not the time of the data", () => {

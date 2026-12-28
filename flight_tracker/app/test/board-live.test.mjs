@@ -27,7 +27,7 @@ test("the live board frame matches the day computed from scratch, at every point
   records.forEach((rec, k) => {
     seen.push(rec);
     live.push(rec);
-    if (rec.kind === "point" && k % 17 === 0) {
+    if (rec.kind === "point" && k % 17 === 0 && seen.filter((x) => x.kind === "point").length > 1) { // the first poll still says STARTING UP
       const got = decodeFrame(live.frame()), want = expectedLast(seen, view, "America/Denver");
       assert.equal(got.frameMs, want.frameMs);
       assert.deepEqual(got.overlays.map((o) => o.kind), want.overlays.map((o) => o.kind));
@@ -45,7 +45,8 @@ test("when the location arrives late, the board starts from the recent records",
   const live = createBoardLive({ getView: () => v, tz: "America/Denver", recent: () => seen });
   const half = Math.floor(records.length / 2);
   records.slice(0, half).forEach((rec) => { seen.push(rec); live.push(rec); });
-  assert.equal(live.frame(), null, "no frame without a location");
+  const waiting = decodeFrame(live.frame());
+  assert.equal(waiting.seq, 0, "only the starting-up frame without a location");
   v = view;
   records.slice(half).forEach((rec) => { seen.push(rec); live.push(rec); });
   const got = decodeFrame(live.frame()), want = expectedLast(seen, view, "America/Denver");

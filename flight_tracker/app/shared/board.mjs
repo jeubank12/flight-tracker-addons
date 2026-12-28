@@ -295,13 +295,13 @@ function statusColor(text) {
   return COLORS.white; // OUT OF VIEW: nothing to look for, so no state color
 }
 
+/** Nothing to show: a big clock, with the weather limit when the weather is
+ *  hiding traffic, or STARTING UP while the add-on hasn't seen enough to choose. */
 export function renderIdle(cv, decision, tz, clockTs = null) {
   liveText(cv, { kind: "clock", align: "center", y: 8, scale: 3, color: COLORS.amber }, clockTs ?? decision?.ts ?? Date.now(), tz);
-  const n = decision?.nearby ?? 0;
-  const line = `${n} AIRCRAFT NEARBY`;
-  cv.text(Math.round((W - textWidth(line)) / 2), 40, line, COLORS.dim);
-  const quiet = decision?.wx?.label || "QUIET SKIES";
-  cv.text(Math.round((W - textWidth(quiet)) / 2), 52, quiet, COLORS.faint);
+  const center = (text, y, color) => cv.text(Math.round((W - textWidth(text)) / 2), y, text, color);
+  if (decision?.starting) center("STARTING UP", 40, COLORS.dim);
+  else if (decision?.wx?.label) center(decision.wx.label, 40, COLORS.dim);
 }
 
 /** True when the second window lies clockwise (to the right, facing out) of the main one. */
