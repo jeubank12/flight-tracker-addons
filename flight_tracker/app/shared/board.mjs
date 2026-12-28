@@ -287,12 +287,12 @@ export function statusText(c, held, nowTs, view = null) {
 }
 
 /** The status line's color says what the plane is doing, not what it is. */
-function statusColor(text, c, tagColor) {
+function statusColor(text) {
   if (/^CONTRAIL/.test(text)) return COLORS.cyan;
   if (text === "IN VIEW") return COLORS.green;
   if (/^LANDING/.test(text)) return COLORS.blue;
   if (text === "USAFA FLYOVER") return COLORS.red;
-  return tagColor; // OUT OF VIEW
+  return COLORS.white; // OUT OF VIEW: nothing to look for, so no state color
 }
 
 export function renderIdle(cv, decision, tz, clockTs = null) {
@@ -390,7 +390,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
 
   // Footer: status (only when it says something the rest doesn't) and clock.
   const now = clockTs ?? ts;
-  liveText(cv, { kind: "clock", align: "right", x: MARGIN, y: FOOTER_Y, color: COLORS.dim }, now, tz);
+  liveText(cv, { kind: "clock", align: "right", x: MARGIN, y: FOOTER_Y, color: COLORS.white }, now, tz);
   const dimmed = (col) => (held ? col.map((v) => Math.round(v * 0.6)) : col);
   if (!held && c.countdownTo) {
     const text = countdownWords(c, view);
@@ -398,7 +398,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
   }
   else {
     const st = statusText(c, held, now, view);
-    if (st) liveText(cv, { kind: "status", align: "left", x: MARGIN, y: FOOTER_Y, color: dimmed(statusColor(st, c, color)), text: st }, now, tz);
+    if (st) liveText(cv, { kind: "status", align: "left", x: MARGIN, y: FOOTER_Y, color: st === "OUT OF VIEW" ? COLORS.white : dimmed(statusColor(st)), text: st }, now, tz);
   }
 }
 
