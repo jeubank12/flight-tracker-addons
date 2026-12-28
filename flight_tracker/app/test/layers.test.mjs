@@ -7,7 +7,7 @@ import { decide, DEFAULT_TUNING } from "../shared/ranker.mjs";
 const r = rng();
 const { home, view } = makeWorld(r);
 const open = { ...view, horizon: null, outside: true, contrailSunDeg: 0 };
-const noon = timeWhere(home, (el) => el > 25);
+const noon = timeWhere(home, (el) => el > 15);
 const away = midMain(view) + 180; // outside both windows
 const up = (ft) => Math.round(home.elevM / 0.3048 + ft);
 
