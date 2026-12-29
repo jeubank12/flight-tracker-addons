@@ -4,7 +4,7 @@
 import { glyph, GLYPH_W, GLYPH_H, ADVANCE } from "./font5x7.mjs";
 import { compassWord, distanceNm, bearingDeg, lookAngles } from "./geo.mjs";
 import { typeName } from "./names.mjs";
-import { flightLabel, routeCallsign, routeText } from "./routes.mjs";
+import { carrierCallsign, flightLabel, routeCallsign, routeText } from "./routes.mjs";
 import { drawImage } from "./logo.mjs";
 import { classOf, drawSilhouette } from "./silhouettes.mjs";
 const SILHOUETTE_COLOR = [175, 175, 170];
@@ -324,9 +324,10 @@ function secondIsRight(view) {
 /** Margin kept clear on every edge (the frame covers it). */
 export const MARGIN = 2;
 
-export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null, slot = null) {
+export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, clockTs = null, routes = null, logos = null, slot = null, airlines = null) {
   const ac = c.ac;
-  const callsign = flightLabel((ac.flight || ac.r || ac.hex || "").trim().toUpperCase());
+  const carried = carrierCallsign((ac.flight || ac.r || ac.hex || "").trim().toUpperCase(), airlines);
+  const callsign = flightLabel(carried);
   const L = MARGIN, R = W - 1 - MARGIN; // first and last usable columns
 
   // The card's color, first match: military (or an emergency), a window, overhead.
@@ -366,7 +367,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
 
   // Below the tags, centered, the airline logo (the user's own image files, see
   // logos.mjs) or else a silhouette of the aircraft's class (silhouettes.mjs).
-  const airline = routeCallsign(ac.flight)?.slice(0, 3) ?? null;
+  const airline = routeCallsign(carried)?.slice(0, 3) ?? null;
   const logo = airline ? logos?.get(airline) : null;
   const shape = logo ? null : classOf(ac);
   // Centered in the height between the tags (or the top) and the bottom line.
@@ -430,7 +431,7 @@ export function renderFlight(cv, c, view, ts, tz, trail = null, held = false, cl
  */
 export function render(decision, view, tz = "America/Denver", trail = null, clockTs = null, overlays = null, logos = null) {
   const cv = new Canvas(overlays);
-  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs, decision.routes, logos, decision.slot);
+  if (decision?.chosen) renderFlight(cv, decision.chosen, view, decision.ts, tz, trail, !!decision.held, clockTs, decision.routes, logos, decision.slot, decision.airlines);
   else renderIdle(cv, decision, tz, clockTs);
   return cv.px;
 }

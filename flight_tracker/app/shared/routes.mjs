@@ -22,6 +22,13 @@ export const flightLabel = (callsign) => {
   return m && TICKET_CODES[m[1]] ? TICKET_CODES[m[1]] + m[2] : callsign;
 };
 
+/** The callsign to show a flight under: a SkyWest number goes under the airline
+ *  it is flying for, when that is known (airlinelookup.mjs). */
+export const carrierCallsign = (callsign, airlines) => {
+  const airline = airlines?.get(callsign)?.airline;
+  return airline && /^SKW\d+$/.test(callsign) ? airline + callsign.slice(3) : callsign;
+};
+
 /** Airline-style callsigns (three letters, then a digit) are worth a lookup;
  *  registrations (N123AB) and military callsigns mostly aren't in the data. */
 export const routeCallsign = (flight) => {

@@ -1,5 +1,5 @@
 name: Flight Tracker
-version: "0.25.0"
+version: "0.26.0"
 slug: flight_tracker
 description: Records nearby ADS-B traffic, writes daily digests, and previews the LED flight board in the sidebar.
 url: https://github.com/jeubank12/flight-tracker-addons
@@ -31,6 +31,7 @@ options:
   source: adsb_fi
   fallback_source: adsb_lol
   adsblol_api_key: ""
+  aviationstack_key: ""
   retention_mb: 1500
   output_dir: /share/flight_tracker/recordings
   digest_dir: /share/flight_tracker/digests
@@ -82,6 +83,7 @@ schema:
   source: list(adsb_fi|adsb_lol)
   fallback_source: list(adsb_lol|adsb_fi|none)
   adsblol_api_key: password?
+  aviationstack_key: password?
   retention_mb: int(50,20000)
   output_dir: str
   digest_dir: str

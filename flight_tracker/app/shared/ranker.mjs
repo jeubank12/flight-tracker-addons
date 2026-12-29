@@ -408,5 +408,5 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
     }
   }
   const since = prevAny?.chosen && chosen && prevAny.chosen.hex === chosen.hex && !!prevAny.chosen.outside === !!chosen.outside ? prevAny.since : ts;
-  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, contrailFloorFt: view?.contrailFloorFt ?? null, contrailFloorSource: floor !== null ? "forecast" : "default", routes: snapshot.routes ?? null, outsideStreaks, candidates: shown, nearby: (snapshot.ac || []).length };
+  return { ts, chosen, since, lastQualified, held, why, streaks, kaffLocal: local, wx: snapshot.wx ?? null, contrailFloorFt: view?.contrailFloorFt ?? null, contrailFloorSource: floor !== null ? "forecast" : "default", routes: snapshot.routes ?? null, airlines: snapshot.airlines ?? null, outsideStreaks, candidates: shown, nearby: (snapshot.ac || []).length };
 }

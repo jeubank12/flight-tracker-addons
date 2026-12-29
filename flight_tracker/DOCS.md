@@ -48,6 +48,7 @@ which zcat and Python's `gzip` module both handle).
 | `source` | adsb_fi | Primary feed. adsb.fi allows ~1 request/s for personal use (attribution required on anything shown publicly). |
 | `fallback_source` | adsb_lol | Used while the primary is rate-limited. Keyless adsb.lol allows only ~500 requests/day per IP. |
 | `adsblol_api_key` | empty | adsb.lol feeder key (sent as `x-api-key`), which raises its limits. |
+| `aviationstack_key` | empty | Aviationstack API key. With it, a SkyWest flight shows under the airline it flies for (United, Delta, American or Alaska) once that is known. At most one request a day, so the free plan's 100 a month is enough. Answers are kept in `/share/flight_tracker/skywest.json`. |
 | `retention_mb` | 1500 | Oldest hours are deleted past this. |
 | `digest_dir` | /share/flight_tracker/digests | |
 | `timezone` | America/Denver | Local day boundaries for digests. |

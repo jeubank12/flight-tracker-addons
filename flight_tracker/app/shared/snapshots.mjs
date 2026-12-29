@@ -12,7 +12,8 @@ const named = (a) => (/^0+\s*$/.test(a.flight ?? "") ? { ...a, flight: undefined
  * local area (one per poll); military records carry wider-area military
  * traffic (about once a minute); weather records carry airport reports (about
  * every 30 minutes); route records carry a flight's origin and destination
- * (looked up once per callsign per day). The stream remembers the latest
+ * (looked up once per callsign per day); airline records say which airline a
+ * SkyWest flight is flying for. The stream remembers the latest
  * military and weather record and every route across batches, so feeding records one poll at a time gives exactly
  * the same snapshots as feeding a whole day at once.
  */
@@ -22,6 +23,7 @@ export class SnapshotStream {
     this.wx = null;  // latest weather record
     this.upper = null; // latest upper-air record (contrail.mjs)
     this.routes = new Map(); // callsign -> route record; replaced, never mutated
+    this.airlines = new Map(); // callsign -> airline record; replaced, never mutated
     this.pending = []; // out-of-order mil/wx records newer than the last point
     this.lastPointTs = -Infinity;
   }
@@ -39,6 +41,10 @@ export class SnapshotStream {
         if (r.callsign && (this.routes.get(r.callsign)?.ts ?? -Infinity) <= r.ts) this.routes = new Map(this.routes).set(r.callsign, r);
         continue;
       }
+      if (r.kind === "airline") {
+        if (r.callsign && (this.airlines.get(r.callsign)?.ts ?? -Infinity) <= r.ts) this.airlines = new Map(this.airlines).set(r.callsign, r);
+        continue;
+      }
       if (r.kind !== "point" || r.ts <= this.lastPointTs) continue;
       this.lastPointTs = r.ts;
       out.push(this.#snapshot(r));
@@ -53,6 +59,7 @@ export class SnapshotStream {
     const state = this.wx && this.wx.ts <= p.ts ? wxState(this.wx.stations, p.ts) : null;
     if (state) snap.wx = state;
     if (this.routes.size) snap.routes = this.routes;
+    if (this.airlines.size) snap.airlines = this.airlines;
     if (this.upper && this.upper.ts <= p.ts) snap.upper = this.upper;
     return snap;
   }

@@ -15,6 +15,7 @@
 import { createBoardLive } from "./boardlive.mjs";
 import { createEntitySlot } from "./entity.mjs";
 import { createRouteLookup } from "./routelookup.mjs";
+import { createAirlineLookup } from "./airlinelookup.mjs";
 import { createLogoStore } from "./logos.mjs";
 import { createBoardWatch } from "./boardwatch.mjs";
 import { retryPlan } from "./retry.mjs";
@@ -28,7 +29,7 @@ import { writeDigest, localDayOf, localDayBounds, localHourOf, parseWedge, readR
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.25.0";
+const VERSION = "0.26.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -49,6 +50,7 @@ const DEFAULTS = {
   source: "adsb_fi",
   fallback_source: "adsb_lol",
   adsblol_api_key: "",
+  aviationstack_key: "",
   retention_mb: 1500,
   output_dir: "/share/flight_tracker/recordings",
   digest_dir: "/share/flight_tracker/digests",
@@ -708,11 +710,19 @@ export async function main() {
       const d = board.decision();
       if (d?.chosen) routes.want(d.chosen.ac?.flight, d.chosen.ac);
       for (const c of d?.candidates || []) if (c.score >= 140) routes.want(c.ac?.flight, c.ac);
+      if (d?.chosen) airlines?.want(d.chosen.ac?.flight);
+      for (const c of d?.candidates || []) if (c.score >= 140) airlines?.want(c.ac?.flight);
     }
   };
   const routes = createRouteLookup({
     append: (rec) => writer.append(rec), userAgent: () => userAgent(opts), dayOf: (ts) => localDayOf(ts, opts.timezone), log,
     baseUrl: process.env.FT_ROUTE_URL || undefined, standingUrl: process.env.FT_STANDING_URL || undefined,
+  });
+  // The vacation profile would share the same monthly requests, so it asks none.
+  const airlines = isVacation ? null : createAirlineLookup({
+    append: (rec) => writer.append(rec), key: opts.aviationstack_key, file: path.join(path.dirname(dir), "skywest.json"),
+    dayOf: (ts) => localDayOf(ts, opts.timezone), userAgent: () => userAgent(opts), log,
+    baseUrl: process.env.FT_AIRLINE_URL || undefined,
   });
   restoreRoutes().catch((e) => log(`routes: could not reload today's: ${e.message}`)).finally(() => { routesReady = true; });
   async function restoreRoutes() {
@@ -720,11 +730,12 @@ export async function main() {
     const found = [];
     for (const f of utcHourFiles(dir, start, end)) {
       try { await fs.access(f); } catch { continue; }
-      for await (const rec of readRecords(f)) if (rec.kind === "route") found.push(rec);
+      for await (const rec of readRecords(f)) if (rec.kind === "route" || rec.kind === "airline") found.push(rec);
     }
-    restored = routes.restore(found);
+    const kept = airlines?.restore(found) ?? [];
+    restored = [...routes.restore(found), ...kept];
     for (const rec of restored) board.push(rec);
-    if (restored.length) log(`routes: ${restored.length} reloaded from today's recordings`);
+    if (restored.length) log(`routes: ${restored.length - kept.length} reloaded from today's recordings`);
   }
   const stats = {
     version: VERSION,
