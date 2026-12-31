@@ -43,25 +43,48 @@ test("reads the partner from SkyWest rows and from partners' listings", () => {
     ["4001", "UAL", "DEN-COS"], ["4002", null, "DEN-COS"], ["3001", "ASA", "DEN-COS"], ["4001", null, "DEN-COS"]]);
 });
 
-test("one request a day: both bulk lookups, then a number seen on two days", async () => {
+test("one request a day: the hub, then the airport, then a number seen on two days", async () => {
   const s = await server(ok);
   const t = setup(s.url);
+  const sent = () => Object.fromEntries([...s.asked.at(-1)].filter(([k]) => k !== "access_key" && k !== "airline_icao"));
   await t.lookup.want("SKW4001");
-  assert.equal(s.asked[0].get("arr_iata"), "COS");
   assert.equal(s.asked[0].get("airline_icao"), "SKW");
+  assert.deepEqual(sent(), { arr_iata: "DEN" });
   assert.deepEqual(t.records, [{ ts: t.clock.t, kind: "airline", callsign: "SKW4001", airline: "UAL" }]);
   assert.equal(t.lookup.want("SKW5000"), null, "the day's request is spent");
-  t.clock.t += DAY;
-  await t.lookup.want("SKW4001");
-  assert.equal(s.asked[1].get("dep_iata"), "COS");
+  for (const wanted of [{ dep_iata: "DEN" }, { arr_iata: "COS" }, { dep_iata: "COS" }]) {
+    t.clock.t += DAY;
+    await t.lookup.want("SKW4001");
+    assert.deepEqual(sent(), wanted);
+  }
   t.clock.t += DAY;
   assert.equal(t.lookup.want("SKW6000"), null, "first day seen");
   assert.equal(t.lookup.want("SKW4001"), null, "already known");
   await t.lookup.want("SKW5000");
-  assert.equal(s.asked[2].get("flight_icao"), "SKW5000");
+  assert.deepEqual(sent(), { flight_icao: "SKW5000" });
   t.clock.t += DAY;
   assert.equal(t.lookup.want("SKW5000"), null, "not asked again so soon");
-  assert.equal(s.asked.length, 3);
+  t.clock.t += DAY;
+  await t.lookup.want("SKW5000");
+  assert.deepEqual(sent(), { arr_iata: "COS" });
+  t.clock.t += DAY;
+  await t.lookup.want("SKW5000");
+  assert.deepEqual(sent(), { arr_iata: "DEN" }, "a week on, the hub again");
+  s.close();
+});
+
+test("a long hub list is read a page a day, across a restart", async () => {
+  const s = await server((res) => res.end(JSON.stringify({ ...reply, pagination: { total: 6 } })));
+  const t = setup(s.url);
+  await t.lookup.want("SKW4001");
+  assert.equal(s.asked[0].get("offset"), null);
+  t.clock.t += DAY;
+  await createAirlineLookup(t.options).want("SKW4001");
+  assert.equal(s.asked[1].get("arr_iata"), "DEN");
+  assert.equal(s.asked[1].get("offset"), "4");
+  t.clock.t += DAY;
+  await createAirlineLookup(t.options).want("SKW4001");
+  assert.equal(s.asked[2].get("dep_iata"), "DEN");
   s.close();
 });
 
