@@ -14,6 +14,7 @@
 
 import { createBoardLive } from "./boardlive.mjs";
 import { createEntitySlot } from "./entity.mjs";
+import { createDimSchedule } from "./dimming.mjs";
 import { createRouteLookup } from "./routelookup.mjs";
 import { createAirlineLookup } from "./airlinelookup.mjs";
 import { createLogoStore } from "./logos.mjs";
@@ -29,7 +30,7 @@ import { writeDigest, localDayOf, localDayBounds, localHourOf, parseWedge, readR
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.26.0";
+const VERSION = "0.27.0";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -698,7 +699,8 @@ export async function main() {
   const vacation = !isVacation && vacationValid(opts) ? startVacationChild(log) : null;
   // The vacation profile has no board, so it reads no entity.
   const slot = createEntitySlot({ entityId: isVacation ? "" : opts.board_entity, token: supervisorToken(), log }).start();
-  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => [...restored, ...ring.map((r) => r.rec)], getLogos: () => logos.get(), getSlot: slot.get });
+  const dimming = createDimSchedule({ start: isVacation ? "" : opts.dim_start, end: isVacation ? "" : opts.dim_end, tz: opts.timezone, token: supervisorToken(), log }).start();
+  const board = createBoardLive({ getView: () => view, tz: opts.timezone, recent: () => [...restored, ...ring.map((r) => r.rec)], getLogos: () => logos.get(), getSlot: slot.get, isDim: dimming.isDim });
   writer.append = (rec) => {
     appendRecord(rec);
     ring.push({ seq: ++seq, rec });

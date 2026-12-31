@@ -14,18 +14,18 @@ const ALIGN_CODE = { left: 0, center: 1, right: 2 };
 const ALIGN_NAME = { 0: "left", 1: "center", 2: "right" };
 
 /** The board's frame for a decision: pixels without the live parts, plus their instructions. */
-export function boardFrame(decision, view, tz, trail = null, logos = null) {
+export function boardFrame(decision, view, tz, trail = null, logos = null, dim = false) {
   const overlays = [];
   const rgb = render(decision, view, tz, trail, null, overlays, logos);
-  return { frameMs: decision?.ts ?? 0, overlays, rgb };
+  return { frameMs: decision?.ts ?? 0, overlays, rgb, dim };
 }
 
 /** Binary form (little-endian):
- *  "FTB1" | u32 seq | u64 frameMs | u8 count | count x overlay | 128*64*3 RGB
+ *  "FTB1" | u32 seq | u64 frameMs | u8 count | count x overlay | 128*64*3 RGB | u8 flags (1: night, use the night brightness)
  *  overlay: u8 kind | u8 align | u8 scale | u8 r g b | i16 x | i16 y | u64 toMs | u8 len | ASCII text */
-export function encodeFrame({ seq = 0, frameMs, overlays, rgb }) {
+export function encodeFrame({ seq = 0, frameMs, overlays, rgb, dim = false }) {
   const texts = overlays.map((o) => Buffer.from(String(o.text ?? "").replace(/[^\x20-\x7e]/g, "?"), "latin1").subarray(0, 255));
-  const size = 17 + overlays.reduce((n, _, i) => n + 20 + texts[i].length, 0) + W * H * 3;
+  const size = 17 + overlays.reduce((n, _, i) => n + 20 + texts[i].length, 0) + W * H * 3 + 1;
   const b = Buffer.alloc(size);
   b.write(MAGIC, 0, "latin1");
   b.writeUInt32LE(seq >>> 0, 4);
@@ -41,7 +41,8 @@ export function encodeFrame({ seq = 0, frameMs, overlays, rgb }) {
     o += 19 + texts[i].length + 1; // +1 reserved byte keeps records easy to skip
   });
   Buffer.from(rgb).copy(b, o);
-  return b.subarray(0, o + W * H * 3);
+  b.writeUInt8(dim ? 1 : 0, o + W * H * 3);
+  return b.subarray(0, o + W * H * 3 + 1);
 }
 
 export function decodeFrame(buf) {
@@ -60,7 +61,7 @@ export function decodeFrame(buf) {
     overlays.push(ov);
     o += 19 + len + 1;
   }
-  return { seq, frameMs, overlays, rgb: new Uint8Array(b.subarray(o, o + W * H * 3)) };
+  return { seq, frameMs, overlays, dim: !!(b[o + W * H * 3] & 1), rgb: new Uint8Array(b.subarray(o, o + W * H * 3)) };
 }
 
 /** What the board shows at nowTs for a frame (or null: no frame yet). */

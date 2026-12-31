@@ -138,7 +138,12 @@ display:
       ftb::Metered<decltype(draw)> put(draw);
       auto finish = [&]() {
         float want = id(brightness).state, cap = id(max_watts).state;
-        int b = ftb::limit_brightness(put.share(), std::isnan(want) ? 128 : (int) want, std::isnan(cap) ? 10.0f : cap);
+        float night = id(night_brightness).state;
+        struct timeval tv;
+        gettimeofday(&tv, nullptr);
+        int want_now = ftb::wanted_brightness(ftb::current_frame(), (int64_t) tv.tv_sec * 1000 + tv.tv_usec / 1000,
+                                              std::isnan(want) ? 128 : (int) want, std::isnan(night) ? 32 : (int) night);
+        int b = ftb::limit_brightness(put.share(), want_now, std::isnan(cap) ? 10.0f : cap);
         id(power_w) = ftb::estimate_w(put.share(), b);
         if (b != id(brightness_now)) {
           id(brightness_now) = b;
@@ -167,6 +172,17 @@ number:
     max_value: 255
     step: 5
     initial_value: 128
+    restore_value: true
+    optimistic: true
+  # Used between the add-on's dim_start and dim_end, when lower than Brightness.
+  - platform: template
+    name: Night brightness
+    id: night_brightness
+    icon: mdi:brightness-4
+    min_value: 5
+    max_value: 255
+    step: 5
+    initial_value: 32
     restore_value: true
     optimistic: true
   # The most the whole board may draw, ESP32 included. Pictures that would need

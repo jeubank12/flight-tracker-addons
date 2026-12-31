@@ -36,3 +36,9 @@ test("a picture over the limit is dimmed to fit, with the ESP32 counted", () => 
 test("an impossible limit bottoms out dim, not off", () => {
   assert.equal(ask([[1, 255, 1]])[0].b, 5);
 });
+
+test("night brightness applies only to a fresh night frame, and never brightens", () => {
+  const cases = [[1, 0, 128, 32], [0, 0, 128, 32], [1, 0, 20, 32], [1, 11 * 60_000, 128, 32], [-1, 0, 128, 32]];
+  const out = spawnSync(exe, ["night"], { input: cases.map((c) => c.join(" ")).join("\n"), encoding: "utf8" }).stdout.trim().split("\n").map(Number);
+  assert.deepEqual(out, [32, 128, 20, 128, 128]);
+});

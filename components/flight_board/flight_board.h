@@ -44,13 +44,14 @@ struct Frame {
   int64_t frame_ms = 0;
   std::vector<Overlay> overlays;
   std::vector<uint8_t> rgb;  // W*H*3
+  bool dim = false;          // night: use the night brightness
 };
 
 inline uint32_t u32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t) p[3] << 24); }
 inline int64_t u64(const uint8_t *p) { return (int64_t) ((uint64_t) u32(p) | ((uint64_t) u32(p + 4) << 32)); }
 inline int16_t i16(const uint8_t *p) { return (int16_t) (p[0] | (p[1] << 8)); }
 
-/** Decode "FTB1" | u32 seq | u64 frameMs | u8 n | n overlays | RGB. False if malformed.
+/** Decode "FTB1" | u32 seq | u64 frameMs | u8 n | n overlays | RGB | u8 flags. False if malformed.
  *  Checks the whole body before touching `out`, then fills it in place so the
  *  pixel buffer is allocated once and reused (the board has little internal RAM). */
 inline bool parse(const uint8_t *p, size_t n, Frame &out) {
@@ -80,6 +81,8 @@ inline bool parse(const uint8_t *p, size_t n, Frame &out) {
   }
   out.rgb.resize((size_t) W * H * 3);
   memcpy(out.rgb.data(), p + o, (size_t) W * H * 3);
+  size_t end = o + (size_t) W * H * 3;
+  out.dim = n > end && (p[end] & 1);
   out.valid = true;
   return true;
 }
@@ -192,6 +195,15 @@ inline bool accept(const std::string &body) {
 template<class Put> void connecting(Put &put) {
   Overlay msg; msg.kind = STATUS; msg.align = CENTER; msg.y = 28; msg.text = "CONNECTING";
   draw_live(put, msg, 0, 0, 0, 0, DIM);
+}
+
+// ---------- night brightness ----------
+
+/** The brightness asked for: at night the lower of the two settings. A frame
+ *  too old to show no longer counts as night. */
+inline int wanted_brightness(const Frame &f, int64_t now_ms, int day, int night) {
+  bool dim = f.valid && f.dim && now_ms - f.frame_ms <= OFFLINE_MS;
+  return dim && night < day ? night : day;
 }
 
 // ---------- power limit ----------
