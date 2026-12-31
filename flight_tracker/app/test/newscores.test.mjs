@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rng, makeWorld, midMain, plane, timeWhere } from "./helpers.mjs";
-import { decide, scoreAircraft, trailMinEl } from "../shared/ranker.mjs";
+import { decide, scoreAircraft, trailMinEl, trailShow } from "../shared/ranker.mjs";
 import { sunPosition } from "../shared/sun.mjs";
 
 test("with the proposed scores a sunlit contrail beats a low plane at its size limit, not a close one", () => {
@@ -11,7 +11,7 @@ test("with the proposed scores a sunlit contrail beats a low plane at its size l
   const az = sunPosition(home.lat, home.lon, ts).az;
   const v = { ...view, horizon: null, main: [(az + 340) % 360, (az + 20) % 360], contrailSunDeg: 60, contrailNm: 55 };
   const up = (ft) => Math.round(home.elevM / 0.3048 + ft);
-  const trail = plane(home, midMain(v), 30, { alt_baro: up(30000) });
+  const trail = plane(home, midMain(v), 30, { alt_baro: up(30000), track: (midMain(v) + 90) % 360, gs: 400 });
   const far = plane(home, midMain(v), 20, { alt_baro: up(5000) }), near = plane(home, midMain(v), 4, { alt_baro: up(3000) });
   const score = (ac, w) => scoreAircraft(ac, w, ts).score;
   assert.ok(score(far, v) > score(trail, v), "live: any low plane wins");
@@ -67,4 +67,15 @@ test("proposed tiers: a trail high overhead beats a low window trail, which othe
   };
   assert.equal(run([low]), low.hex);
   assert.equal(run([low, high]), high.hex);
+});
+
+test("proposed: a trail about to leave the window, or barely moving, isn't enough", () => {
+  const { home, view } = makeWorld(rng());
+  const v = { ...view, main: [60, 120], maxEl: 35, contrailNm: 55 };
+  const up = Math.round(home.elevM / 0.3048 + 33000);
+  const at = (az, track, gs = 420) => trailShow(v, plane(home, az, 25, { track, gs, alt_baro: up }), up, v.main);
+  const crossing = at(75, 180), leaving = at(118, 180), headOn = at(90, 270, 150);
+  assert.ok(crossing.secs >= 60 && crossing.deg >= 8, JSON.stringify(crossing));
+  assert.ok(leaving.secs < 60, JSON.stringify(leaving));
+  assert.ok(headOn.deg < crossing.deg);
 });
