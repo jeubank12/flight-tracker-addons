@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rng, makeWorld, midMain, plane, timeWhere } from "./helpers.mjs";
-import { scoreAircraft, trailMinEl } from "../shared/ranker.mjs";
+import { decide, scoreAircraft, trailMinEl } from "../shared/ranker.mjs";
 import { sunPosition } from "../shared/sun.mjs";
 
 test("with the proposed scores a sunlit contrail beats a low plane at its size limit, not a close one", () => {
@@ -48,4 +48,23 @@ test("proposed: a trail must be higher when it isn't crossing the view", () => {
   assert.equal(trailMinEl(view, ac(180), look), 5);
   assert.equal(Math.round(trailMinEl(view, ac(270), look)), 9);
   assert.equal(trailMinEl({ ...view, trailMinSide: 3, trailMinEnd: 3 }, ac(270), look), 3);
+});
+
+test("proposed tiers: a trail high overhead beats a low window trail, which otherwise shows", () => {
+  const r = rng();
+  const { home, view } = makeWorld(r);
+  const ts = timeWhere(home, (el) => el > 10 && el < 25);
+  const az = sunPosition(home.lat, home.lon, ts).az;
+  const v = { ...view, horizon: null, main: [(az + 340) % 360, (az + 20) % 360], rare: [(az + 60) % 360, (az + 80) % 360],
+    contrailSunDeg: 60, contrailNm: 55, outside: true, newScores: true };
+  const up = (ft) => Math.round(home.elevM / 0.3048 + ft);
+  const low = plane(home, midMain(v), 40, { alt_baro: up(31000) }); // about 7 degrees up
+  const high = { ...plane(home, (az + 180) % 360, 4, { alt_baro: up(34000) }), hex: "bbbbbb", flight: "HIGH1" };
+  const run = (ac) => {
+    let d = null;
+    for (let i = 0; i < 3; i++) d = decide({ ts: ts + i * 5000, ac }, v, d);
+    return d.chosen?.hex;
+  };
+  assert.equal(run([low]), low.hex);
+  assert.equal(run([low, high]), high.hex);
 });
