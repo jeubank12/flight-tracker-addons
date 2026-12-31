@@ -29,7 +29,7 @@ import { writeDigest, localDayOf, localDayBounds, localHourOf, parseWedge, readR
 import { startServer, startBoardServer } from "./server.mjs";
 import { parseHorizon, buildHorizon, horizonFromRings } from "./shared/geo.mjs";
 
-const VERSION = "0.26.0";
+const VERSION = "0.26.1";
 // Env overrides exist only so tests can run fast.
 const FLUSH_MS = Number(process.env.FT_FLUSH_MS) || 60_000;
 const RETENTION_CHECK_MS = Number(process.env.FT_RETENTION_MS) || 10 * 60_000;
@@ -456,7 +456,7 @@ async function weatherLoop(opts, writer, stats, signal) {
 // Upper-air temperatures (for how high contrails can form) every hour, written
 // into the recordings so replays use the conditions of the time.
 async function upperAirLoop(opts, writer, stats, signal) {
-  const vars = UPPER_HPA.flatMap((p) => [`temperature_${p}hPa`, `geopotential_height_${p}hPa`]).join(",");
+  const vars = UPPER_HPA.flatMap((p) => [`temperature_${p}hPa`, `geopotential_height_${p}hPa`, `relative_humidity_${p}hPa`]).join(",");
   const url = process.env.FT_UPPER_URL ||
     `https://api.open-meteo.com/v1/forecast?latitude=${opts.center_lat}&longitude=${opts.center_lon}&hourly=${vars}&forecast_days=2&timezone=GMT`;
   while (!signal.aborted) {
@@ -470,7 +470,7 @@ async function upperAirLoop(opts, writer, stats, signal) {
       writer.append({ ts: now, kind: "upper", levels });
       const f = contrailFloorFt(levels, opts.view_contrail_max_temp_c ?? -45);
       stats.upper = { at: new Date(now).toISOString(), contrailFloorFt: f === Infinity ? "none" : f };
-      log(`upper air: ${levels.map((l) => `${l.hPa}hPa ${Math.round(l.zM * 3.28084 / 100) * 100}ft ${l.tC}C`).join(", ")} -> contrails ${f === Infinity ? "unlikely at any height" : `above ${f} ft`}`);
+      log(`upper air: ${levels.map((l) => `${l.hPa}hPa ${Math.round(l.zM * 3.28084 / 100) * 100}ft ${l.tC}C${l.rh === undefined ? "" : ` ${l.rh}%`}`).join(", ")} -> contrails ${f === Infinity ? "unlikely at any height" : `above ${f} ft`}`);
     } catch (e) {
       stats.upper = { ...(stats.upper || {}), error: `${new Date().toISOString()} ${e.message}` };
       log(`upper air: ${e.message}; retrying in 10 min`);
