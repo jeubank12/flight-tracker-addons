@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rng, makeWorld, midMain, plane, timeWhere } from "./helpers.mjs";
-import { scoreAircraft } from "../shared/ranker.mjs";
+import { scoreAircraft, trailMinEl } from "../shared/ranker.mjs";
 import { sunPosition } from "../shared/sun.mjs";
 
 test("with the proposed scores a sunlit contrail beats a low plane at its size limit, not a close one", () => {
@@ -39,4 +39,13 @@ test("proposed: only overcast hides a plane; a lower broken layer costs points, 
   const jet = plane(home, midMain(v), 10, { alt_baro: elevFt + 27000 }); // above the high layer
   const under = (wx) => scoreAircraft(jet, { ...v, wx, newScores: true }, ts)?.score;
   assert.equal(under(high), under(clear));
+});
+
+test("proposed: a trail must be higher when it isn't crossing the view", () => {
+  const { home, view } = makeWorld(rng());
+  const ac = (track) => plane(home, 90, 30, { track });
+  const look = { az: 90, el: 7, nm: 30 };
+  assert.equal(trailMinEl(view, ac(180), look), 5);
+  assert.equal(Math.round(trailMinEl(view, ac(270), look)), 9);
+  assert.equal(trailMinEl({ ...view, trailMinSide: 3, trailMinEnd: 3 }, ac(270), look), 3);
 });

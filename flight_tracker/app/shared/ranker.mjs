@@ -107,6 +107,13 @@ function cloudLoss(view, alt) {
   const under = (x) => x && x.agl < CLOUD.highAglFt && alt >= x.msl;
   return under(l.broken) ? CLOUD.broken : under(l.scattered) ? CLOUD.scattered : 0;
 }
+// The lowest a trail is worth looking for, in degrees: crossing your view it
+// shows its length, coming toward you or going away it is foreshortened.
+export const TRAIL_MIN_EL = { side: 5, end: 9 };
+export function trailMinEl(view, ac, look) {
+  const side = view.trailMinSide ?? TRAIL_MIN_EL.side, end = view.trailMinEnd ?? TRAIL_MIN_EL.end;
+  return end - (end - side) * (profileFactor(ac, look) ?? 0.5);
+}
 const litPoints = (view, look) => view.newScores ? PROPOSED.litStart - PROPOSED.perNm * look.nm : 250 + Math.max(0, 55 - look.nm) * 2;
 
 /** Score one aircraft. Returns null when it isn't worth the board at all. */
@@ -205,6 +212,13 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
     score -= cloudLoss(view, alt);
     reasons.push(`seen through cloud (-${cloudLoss(view, alt)})`);
   }
+  if (view?.newScores && !dark && alt >= HIGH_FT && kind !== KIND.EMERGENCY && kind !== KIND.FLYOVER) {
+    const where = entersIn !== null && win !== "main" ? entersLook : win ? look : null;
+    if (where && where.el < trailMinEl(view, ac, where)) {
+      score = Math.min(score, 100);
+      reasons.push(`trail too low to see on this heading (under ${trailMinEl(view, ac, where).toFixed(0)}°)`);
+    }
+  }
   // Nothing earns the board unless it can be seen now or within the look-ahead.
   // It stays in the candidate list, below the minimum score.
   // USAFA flyovers are the exception: worth a heads-up even out of the window.
@@ -270,6 +284,7 @@ function keepHigh(was, ac, view, ts) {
   if (view.wx && (alt >= view.wx.ceilingMsl || look.nm > view.wx.visNm)) return null;
   const sun = sunEffect(view, look, alt, ts);
   if (sun === "glare") return null;
+  if (view.newScores && look.el < trailMinEl(view, ac, look)) return null;
   // Scored as any high plane in the window, so a better one takes over.
   return { ...was, ac, alt, look, win, score: Math.round(view.newScores && sun === "lit" ? litPoints(view, look) : 250 + look.el * 3), kind: KIND.CONTRAIL, status: "HIGH OVERHEAD",
     countdownTo: null, countdownLabel: null, trail: sun === "lit", reasons: [`still in the window, ${look.el.toFixed(1)}° up`] };
