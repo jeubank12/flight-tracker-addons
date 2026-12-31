@@ -5,7 +5,7 @@
 // Output: scored candidates with human-readable reasons, and a chosen card.
 
 import { floorAt } from "./contrail.mjs";
-import { distanceNm, bearingDeg, inWedge, lookAngles, windowFor, canSee, seeRangeNm, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
+import { distanceNm, bearingDeg, inWedge, lookAngles, windowFor, canSee, seeRangeNm, skyCeiling, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
 import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
 import { decideLayered } from "./layers.mjs";
@@ -93,6 +93,22 @@ export function landingCos(ac, alt) {
   return off < 45 || cosRunway(ac.track) !== null;
 }
 
+// Proposed window scores, off unless view.newScores (only /api/compare sets it):
+// distance only takes points away, at one rate for every plane; a plane near its
+// size limit loses up to EDGE more; and a sunlit contrail starts high.
+export const PROPOSED = { perNm: 2, edge: 300, edgeFrom: 0.5, litStart: 500, litSoon: 480 };
+const edgeLoss = (nm, sightNm) => PROPOSED.edge * Math.min(1, Math.max(0, (nm / sightNm - PROPOSED.edgeFrom) / (1 - PROPOSED.edgeFrom)));
+// Seen through cloud: what a layer under the plane costs. A high layer (thin
+// cirrus) costs nothing, a lower broken one more than a scattered one.
+export const CLOUD = { highAglFt: 18000, broken: 150, scattered: 50 };
+function cloudLoss(view, alt) {
+  const l = view?.newScores && view.wx?.layers;
+  if (!l) return 0;
+  const under = (x) => x && x.agl < CLOUD.highAglFt && alt >= x.msl;
+  return under(l.broken) ? CLOUD.broken : under(l.scattered) ? CLOUD.scattered : 0;
+}
+const litPoints = (view, look) => view.newScores ? PROPOSED.litStart - PROPOSED.perNm * look.nm : 250 + Math.max(0, 55 - look.nm) * 2;
+
 /** Score one aircraft. Returns null when it isn't worth the board at all. */
 /** local: Map of hex -> last time seen as KAFF traffic (see decide). */
 export function scoreAircraft(ac, view, ts = null, local = null) {
@@ -147,17 +163,23 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
 
   if (win === "main") {
     if (alt < HIGH_FT || dark) { // no contrails to see after dark
-      let s = 600 + Math.max(0, 25 - look.nm) * 3 + Math.min(look.el, 20) * 2;
+      let s = 600 + Math.min(look.el, 20) * 2;
+      s += view.newScores ? -PROPOSED.perNm * look.nm - edgeLoss(look.nm, sightNm) : Math.max(0, 25 - look.nm) * 3;
       if (special) s += LOW_BONUS;
       s += 40 * (profileFactor(ac, look) ?? 0.5); // side-on is easier to see
       take(s, KIND.IN_VIEW, "IN VIEW NOW", `in the window, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
     } else {
-      if (sun === "lit") take(250 + Math.max(0, 55 - look.nm) * 2 + (special ? HIGH_BONUS : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
+      if (sun === "lit") take(litPoints(view, look) + (special ? HIGH_BONUS : 0), KIND.CONTRAIL, "CONTRAIL", `contrail lit by the sun, ${look.el.toFixed(1)}° up, ${look.nm.toFixed(1)} nm`);
       else take(250 + look.el * 3 + (special ? HIGH_BONUS : 0), KIND.CONTRAIL, "HIGH OVERHEAD", `high overhead in the window, ${look.el.toFixed(0)}° up`);
     }
   } else if (entersIn !== null) {
     const high = entersLook && alt >= HIGH_FT && !dark; // after dark it's a plane, not a contrail
-    const s = (high ? 230 : 560) - entersIn * 0.5 + (special ? (high ? HIGH_BONUS : LOW_BONUS) : 0);
+    let s = (high ? 230 : 560) - entersIn * 0.5 + (special ? (high ? HIGH_BONUS : LOW_BONUS) : 0);
+    if (view.newScores) { // judged where it will enter
+      const at = ts + entersIn * 1000;
+      if (!high) s -= edgeLoss(entersLook.nm, seeRangeNm(view, ac, at, entersLook));
+      else if (sunEffect(view, entersLook, alt, at) === "lit") s += PROPOSED.litSoon - 230;
+    }
     take(s, high ? KIND.CONTRAIL : KIND.SOON, `${high ? "CONTRAIL" : "IN VIEW IN"} ${Math.floor(entersIn / 60)}:${String(entersIn % 60).padStart(2, "0")}`,
       `enters the window in ${entersIn}s`);
   } else if (win === "rare") {
@@ -179,6 +201,10 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
   }
 
   if (!kind) return null;
+  if (kind !== KIND.EMERGENCY && kind !== KIND.FLYOVER && cloudLoss(view, alt)) {
+    score -= cloudLoss(view, alt);
+    reasons.push(`seen through cloud (-${cloudLoss(view, alt)})`);
+  }
   // Nothing earns the board unless it can be seen now or within the look-ahead.
   // It stays in the candidate list, below the minimum score.
   // USAFA flyovers are the exception: worth a heads-up even out of the window.
@@ -187,7 +213,7 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
     score = Math.min(score, 100);
   }
   if (geoWin && !win) {
-    if (view.wx && alt >= view.wx.ceilingMsl) reasons.push(`in the window but above the clouds (${view.wx.label || "ceiling"})`);
+    if (view.wx && alt >= skyCeiling(view)) reasons.push(`in the window but above the clouds (${view.wx.label || "ceiling"})`);
     else if (view.wx && look.nm > view.wx.visNm) reasons.push(`in the window but beyond the visibility (${(view.wx.visNm / 0.868976).toFixed(0)} mi)`);
     else if (alt >= HIGH_FT && !dark && alt < (view.contrailFloorFt ?? 28000) && look.el < (view.highMinEl ?? 20)) reasons.push(`in the window but below where contrails form now (${Math.round((view.contrailFloorFt ?? 28000) / 100) * 100} ft)`);
     else if (sun === "glare") reasons.push(`in the window but lost in the sun's glare (within ${view.sunDeg ?? 25}° of the sun)`);
@@ -245,7 +271,7 @@ function keepHigh(was, ac, view, ts) {
   const sun = sunEffect(view, look, alt, ts);
   if (sun === "glare") return null;
   // Scored as any high plane in the window, so a better one takes over.
-  return { ...was, ac, alt, look, win, score: Math.round(250 + look.el * 3), kind: KIND.CONTRAIL, status: "HIGH OVERHEAD",
+  return { ...was, ac, alt, look, win, score: Math.round(view.newScores && sun === "lit" ? litPoints(view, look) : 250 + look.el * 3), kind: KIND.CONTRAIL, status: "HIGH OVERHEAD",
     countdownTo: null, countdownLabel: null, trail: sun === "lit", reasons: [`still in the window, ${look.el.toFixed(1)}° up`] };
 }
 

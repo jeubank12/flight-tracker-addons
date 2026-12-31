@@ -4,6 +4,7 @@
 const EVERY_MS = 60_000;
 const CLOCK = /^([01]?\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/;
 const ENTITY = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+const OFFSET = /\s*([+-])\s*(\d{1,3})$/; // minutes later or earlier, as in sun.sun-10
 
 /** Minutes after local midnight in tz. */
 export function minuteOfDay(ts, tz) {
@@ -30,7 +31,11 @@ export const inWindow = (now, start, end) => (start <= end ? now >= start && now
 /** Polls any entities; isDim() says whether it is night for the board. */
 export function createDimSchedule({ start, end, tz, token, log = () => {}, fetchFn = fetch, now = Date.now, everyMs = EVERY_MS }) {
   // sun.sun gives the next sunset for the start and the next sunrise for the end.
-  const ends = [[start, "next_setting"], [end, "next_rising"]].map(([v, sunAttr]) => ({ value: String(v ?? "").trim(), sunAttr, minute: null, problem: "" }));
+  const ends = [[start, "next_setting"], [end, "next_rising"]].map(([v, sunAttr]) => {
+    const text = String(v ?? "").trim(), m = text.match(OFFSET);
+    return { value: m ? text.slice(0, m.index) : text, offset: m ? Number(m[1] + m[2]) : 0, sunAttr, minute: null, problem: "" };
+  });
+  const shifted = (e) => (((e.minute + e.offset) % 1440) + 1440) % 1440;
   let timer = null;
 
   async function readEnd(e) {
@@ -70,6 +75,6 @@ export function createDimSchedule({ start, end, tz, token, log = () => {}, fetch
       return this;
     },
     stop: () => clearInterval(timer),
-    isDim: () => ends.every((e) => e.minute !== null) && inWindow(minuteOfDay(now(), tz), ends[0].minute, ends[1].minute),
+    isDim: () => ends.every((e) => e.minute !== null) && inWindow(minuteOfDay(now(), tz), shifted(ends[0]), shifted(ends[1])),
   };
 }

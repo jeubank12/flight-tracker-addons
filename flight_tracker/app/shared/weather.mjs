@@ -45,6 +45,23 @@ export function parseMetars(list) {
   return [...latest.values()];
 }
 
+/** The lowest scattered, broken and overcast layers any station reports, as
+ *  { msl, agl } or null. Only /api/compare's proposed rules use these. */
+function cloudLayers(stations, ts) {
+  const out = { scattered: null, broken: null, overcast: null };
+  const NAMES = { SCT: "scattered", BKN: "broken", OVC: "overcast", OVX: "overcast", VV: "overcast" };
+  for (const s of stations || []) {
+    if (ts - s.obsMs > WX_FRESH_MS || s.elevFt === null) continue;
+    const seen = [...String(s.raw ?? "").split(" RMK")[0].matchAll(/\b(SCT|BKN|OVC|OVX|VV)(\d{3})/g)].map((m) => [m[1], m[2] * 100]);
+    if (s.ceilingFt !== null && s.cover) seen.push([s.cover, s.ceilingFt]);
+    for (const [cover, agl] of seen) {
+      const name = NAMES[cover], msl = s.elevFt + agl;
+      if (name && (!out[name] || msl < out[name].msl)) out[name] = { msl, agl };
+    }
+  }
+  return out;
+}
+
 /**
  * Combine stations into what limits seeing: the lowest ceiling (as MSL) and the
  * worst visibility among reports fresher than WX_FRESH_MS. Null if nothing limits.
@@ -71,7 +88,7 @@ export function wxState(stations, ts) {
     : hasCeil ? `${COVER_WORD[cover] || cover} ${ceilingAgl}FT`
     : hasVis ? `VISIBILITY ${v} MI` : null;
   return {
-    ceilingMsl, visNm: visSm * 0.868976, label, from,
+    ceilingMsl, visNm: visSm * 0.868976, label, from, layers: cloudLayers(stations, ts),
     ceiling: hasCeil ? { feetAgl: ceilingAgl, cover, station: ceilingFrom } : null,
     visSm: hasVis ? visSm : null, stations: used,
   };

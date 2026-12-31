@@ -66,3 +66,11 @@ test("upper-air records travel through the stream; decisions use the forecast fl
   assert.equal(d.contrailFloorSource, "forecast");
   assert.ok(Math.abs(d.contrailFloorFt - 28120) < 20);
 });
+
+test("humidity is kept with each level when the forecast has it", async () => {
+  const { levelsFromOpenMeteo } = await import("../shared/contrail.mjs");
+  const hourly = { time: ["2026-11-28T00:00"], temperature_250hPa: [-55], geopotential_height_250hPa: [10500], relative_humidity_250hPa: [70],
+    temperature_300hPa: [-45], geopotential_height_300hPa: [9300] };
+  const levels = levelsFromOpenMeteo({ hourly }, Date.parse("2026-11-28T00:30:00Z"));
+  assert.deepEqual(levels.map((l) => l.rh), [undefined, 70]);
+});

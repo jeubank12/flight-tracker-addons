@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { localDayBounds, localDayOf, readRecords, utcHourFiles } from "./digest.mjs";
 import { lookAngles, windowFor, seeRangeNm, distanceNm, bearingDeg, PLACES } from "./shared/geo.mjs";
-import { decide, decideOutside, scoreAircraft, DEFAULT_TUNING } from "./shared/ranker.mjs";
+import { decide, scoreAircraft, DEFAULT_TUNING } from "./shared/ranker.mjs";
 import { buildSnapshots, switchStats } from "./shared/snapshots.mjs";
 import { composite, decodeFrame } from "./shared/boardfeed.mjs";
 import { W, H } from "./shared/board.mjs";
@@ -218,7 +218,9 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           if (want && trace.length < 300) {
             const ac = snap.ac.find((a) => (a.flight || a.hex).trim().toUpperCase() === want);
             if (ac) {
-              const c = scoreAircraft(ac, v, snap.ts, prev.kaffLocal);
+              // Scored under the weather and contrail floor the board used.
+              const seen = v && { ...v, ...(prev.wx ? { wx: prev.wx } : {}), ...(prev.contrailFloorFt ? { contrailFloorFt: prev.contrailFloorFt } : {}) };
+              const c = scoreAircraft(ac, seen, snap.ts, prev.kaffLocal);
               trace.push({
                 t: new Date(snap.ts).toISOString().slice(11, 19), shown: prev.chosen?.hex === ac.hex, held: !!prev.held,
                 t_: ac.t, src: ac.type ?? null, seenPos: ac.seen_pos ?? null, alt: c?.alt ?? null, nm: c?.look ? +c.look.nm.toFixed(1) : null, el: c?.look ? +c.look.el.toFixed(2) : null,
@@ -243,8 +245,8 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
         return send(res, 200, { day, tuning, sight: v?.sightFtPerMile, snapshots: decisions.length, ...switchStats(decisions), trace: want ? trace : undefined, cards });
       }
       if (p === "/api/compare") {
-        // Diagnostic: the cards shown with the earlier, scored OVH pick and the
-        // live, layered one (layers.mjs). ?day=YYYY-MM-DD[&from=HH:MM&to=HH:MM]
+        // Diagnostic: when the proposed window scores would show something else
+        // than the live ones. ?day=YYYY-MM-DD
         const day = url.searchParams.get("day") || "";
         const v = getView();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !v) return send(res, 400, { error: "day=YYYY-MM-DD and a window view required" });
@@ -254,31 +256,24 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           try { await fs.access(f); } catch { continue; }
           for await (const rec of readRecords(f)) if (rec.ts >= start && rec.ts < end) records.push(rec);
         }
-        const from = url.searchParams.get("from") || "00:00", to = url.searchParams.get("to") || "24:00";
         const tod = (ts) => new Date(ts).toLocaleTimeString("en-GB", { timeZone: opts.timezone });
-        const runs = { scored: [], layered: [] };
-        const add = (list, ts, c, note) => {
-          const last = list[list.length - 1], hex = c?.hex ?? null;
-          if (last && last.hex === hex) { last.end = ts; return; }
-          const look = c?.look;
-          list.push({ hex, ts, end: ts, text: c ? `${(c.ac.flight || c.ac.r || c.hex).trim()} ${c.ac.t ?? "?"} ${note} ` +
-            `${look ? `${Math.round(look.el)}deg ${Math.round(look.nm)}nm` : ""}` : null });
-        };
-        let a = null, b = null;
+        const text = (c) => c ? `${(c.ac.flight || c.ac.r || c.hex).trim()} ${c.ac.t ?? "?"} ${c.kind} ` +
+          `${c.look ? `${Math.round(c.look.el)}deg ${Math.round(c.look.nm)}nm ` : ""}${c.score ?? ""}` : "clock";
+        const proposed = { ...v, newScores: true };
+        const spans = [];
+        let a = null, b = null, open = null;
         for (const snap of buildSnapshots(records)) {
-          a = decide(snap, v, a, DEFAULT_TUNING, decideOutside);
-          b = decide(snap, v, b);
-          add(runs.scored, snap.ts, a.chosen, a.chosen?.kind);
-          add(runs.layered, snap.ts, b.chosen, b.chosen?.layer ? `ovh-layer${b.chosen.layer}` : b.chosen?.kind);
+          a = decide(snap, v, a);
+          b = decide(snap, proposed, b);
+          const ha = a.chosen?.hex ?? null, hb = b.chosen?.hex ?? null, key = `${ha}|${hb}`;
+          if (open?.key === key) { open.end = snap.ts; continue; }
+          open = { key, start: snap.ts, end: snap.ts, differ: ha !== hb, live: text(a.chosen), proposed: text(b.chosen) };
+          spans.push(open);
         }
-        const out = { day };
-        for (const [name, list] of Object.entries(runs)) {
-          const cards = list.filter((c, i) => c.hex && tod(c.ts) < to && tod(list[i + 1]?.ts ?? c.end) >= from);
-          const secs = cards.map((c) => Math.round((c.end - c.ts) / 1000));
-          out[name] = { cards: cards.length, secondsShown: secs.reduce((x, y) => x + y, 0),
-            list: cards.slice(0, 200).map((c, i) => `${tod(c.ts)} ${secs[i]}s ${c.text}`) };
-        }
-        return send(res, 200, out);
+        const changed = spans.filter((x) => x.differ && x.end - x.start >= 20_000);
+        return send(res, 200, { day, changes: changed.length,
+          secondsDifferent: changed.reduce((n, x) => n + Math.round((x.end - x.start) / 1000), 0),
+          list: changed.slice(0, 200).map((x) => `${tod(x.start)} ${Math.round((x.end - x.start) / 1000)}s live: ${x.live} | proposed: ${x.proposed}`) });
       }
       if (p === "/api/tail") {
         // after=N: records delivered after number N (0 = the whole recent

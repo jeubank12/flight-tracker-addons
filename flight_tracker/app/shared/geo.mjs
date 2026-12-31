@@ -172,6 +172,13 @@ export function windowFor(view, look, ac = null, altFt = null, ts = null) {
   return null;
 }
 
+/** Above this, cloud hides an aircraft. Live: any broken or overcast layer.
+ *  Proposed (view.newScores): only overcast. */
+export function skyCeiling(view) {
+  if (!view.newScores || !view.wx.layers) return view.wx.ceilingMsl;
+  return view.wx.layers.overcast?.msl ?? Infinity;
+}
+
 /** Whether an aircraft could be seen in this direction with nothing but the
  *  skyline in the way (no window): range, weather, sun, size and terrain. */
 export function canSee(view, look, ac = null, altFt = null, ts = null) {
@@ -181,7 +188,7 @@ export function canSee(view, look, ac = null, altFt = null, ts = null) {
   if (ac) {
     // Weather: nothing above the cloud deck, nothing beyond the visibility.
     if (view.wx) {
-      if (typeof altFt === "number" && altFt >= view.wx.ceilingMsl) return false;
+      if (typeof altFt === "number" && altFt >= skyCeiling(view)) return false;
       if (look.nm > view.wx.visNm) return false;
     }
     if (sun === "glare") return false;

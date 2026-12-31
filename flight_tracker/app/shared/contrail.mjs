@@ -36,7 +36,8 @@ export function floorAt(upper, ts, maxTempC = -45) {
   return contrailFloorFt(upper.levels, maxTempC);
 }
 
-/** Open-Meteo hourly response -> levels for the hour containing ts. */
+/** Open-Meteo hourly response -> levels for the hour containing ts. Humidity
+ *  (rh, percent) isn't used yet: it is recorded to compare with contrail days. */
 export const UPPER_HPA = [450, 400, 350, 300, 250, 200];
 export function levelsFromOpenMeteo(json, ts) {
   const h = json?.hourly;
@@ -44,6 +45,9 @@ export function levelsFromOpenMeteo(json, ts) {
   // Times are in UTC ("GMT" requested); pick the hour at or before ts.
   let i = 0;
   for (let k = 0; k < h.time.length; k++) if (Date.parse(h.time[k] + "Z") <= ts) i = k;
-  return UPPER_HPA.map((p) => ({ hPa: p, tC: h[`temperature_${p}hPa`]?.[i], zM: h[`geopotential_height_${p}hPa`]?.[i] }))
+  return UPPER_HPA.map((p) => {
+      const rh = h[`relative_humidity_${p}hPa`]?.[i];
+      return { hPa: p, tC: h[`temperature_${p}hPa`]?.[i], zM: h[`geopotential_height_${p}hPa`]?.[i], ...(typeof rh === "number" ? { rh } : {}) };
+    })
     .filter((l) => typeof l.tC === "number" && typeof l.zM === "number");
 }
