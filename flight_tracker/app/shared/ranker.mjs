@@ -8,7 +8,7 @@ import { floorAt } from "./contrail.mjs";
 import { distanceNm, bearingDeg, inWedge, lookAngles, windowFor, canSee, seeRangeNm, skyCeiling, profileFactor, travel, PLACES, cosRunway, HIGH_FT, sunEffect } from "./geo.mjs";
 import { isDark } from "./sun.mjs";
 import { NOTABLE } from "./names.mjs";
-import { decideLayered } from "./layers.mjs";
+import { decideLayered, layerOf } from "./layers.mjs";
 
 export const KIND = {
   MILITARY: "military", FLYOVER: "flyover", EMERGENCY: "emergency", IN_VIEW: "in-view",
@@ -107,6 +107,17 @@ function cloudLoss(view, alt) {
   const under = (x) => x && x.agl < CLOUD.highAglFt && alt >= x.msl;
   return under(l.broken) ? CLOUD.broken : under(l.scattered) ? CLOUD.scattered : 0;
 }
+// The lowest a trail is worth looking for, in degrees: crossing your view it
+// shows its length, coming toward you or going away it is foreshortened.
+export const TRAIL_MIN_EL = { side: 5, end: 9 };
+export function trailMinEl(view, ac, look) {
+  const side = view.trailMinSide ?? TRAIL_MIN_EL.side, end = view.trailMinEnd ?? TRAIL_MIN_EL.end;
+  return end - (end - side) * (profileFactor(ac, look) ?? 0.5);
+}
+// Proposed tiers: (1) window planes, but a daytime trail only from `windowEl` up;
+// (2) a trail at least `overheadEl` up, anywhere; (3) the low window trails, only
+// when tier 2 is empty.
+export const TIERS = { windowEl: 10, overheadEl: 30 };
 const litPoints = (view, look) => view.newScores ? PROPOSED.litStart - PROPOSED.perNm * look.nm : 250 + Math.max(0, 55 - look.nm) * 2;
 
 /** Score one aircraft. Returns null when it isn't worth the board at all. */
@@ -205,6 +216,13 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
     score -= cloudLoss(view, alt);
     reasons.push(`seen through cloud (-${cloudLoss(view, alt)})`);
   }
+  if (view?.newScores && !dark && alt >= HIGH_FT && kind !== KIND.EMERGENCY && kind !== KIND.FLYOVER) {
+    const where = entersIn !== null && win !== "main" ? entersLook : win ? look : null;
+    if (where && where.el < trailMinEl(view, ac, where)) {
+      score = Math.min(score, 100);
+      reasons.push(`trail too low to see on this heading (under ${trailMinEl(view, ac, where).toFixed(0)}°)`);
+    }
+  }
   // Nothing earns the board unless it can be seen now or within the look-ahead.
   // It stays in the candidate list, below the minimum score.
   // USAFA flyovers are the exception: worth a heads-up even out of the window.
@@ -270,6 +288,7 @@ function keepHigh(was, ac, view, ts) {
   if (view.wx && (alt >= view.wx.ceilingMsl || look.nm > view.wx.visNm)) return null;
   const sun = sunEffect(view, look, alt, ts);
   if (sun === "glare") return null;
+  if (view.newScores && look.el < trailMinEl(view, ac, look)) return null;
   // Scored as any high plane in the window, so a better one takes over.
   return { ...was, ac, alt, look, win, score: Math.round(view.newScores && sun === "lit" ? litPoints(view, look) : 250 + look.el * 3), kind: KIND.CONTRAIL, status: "HIGH OVERHEAD",
     countdownTo: null, countdownLabel: null, trail: sun === "lit", reasons: [`still in the window, ${look.el.toFixed(1)}° up`] };
@@ -363,29 +382,48 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
       if (kept) cands.splice(i < 0 ? cands.length : i, i < 0 ? 0 : 1, kept);
     }
   }
+  // With a trail high overhead, the low window trails step aside for it.
+  let outsideSnapshot = snapshot, card = prev;
+  if (view?.newScores && view.outside) {
+    const overhead = (snapshot.ac || []).filter((ac) => {
+      const o = layerOf(ac, view, ts);
+      return o && o.contrail && o.look.el >= (view.overheadEl ?? TIERS.overheadEl);
+    });
+    if (overhead.length) {
+      const low = (c) => {
+        const at = c.win ? c.look : c.entersLook;
+        return at && c.alt >= HIGH_FT && !isDark(view.home, ts) && c.kind !== KIND.EMERGENCY && c.kind !== KIND.FLYOVER
+          && at.el < (view.windowEl ?? TIERS.windowEl);
+      };
+      const aside = new Set(cands.filter(low).map((c) => c.hex));
+      cands.splice(0, cands.length, ...cands.filter((c) => !aside.has(c.hex)));
+      if (aside.has(card?.chosen?.hex)) card = { ...card, chosen: null, lastQualified: null };
+      outsideSnapshot = { ...snapshot, ac: overhead };
+    }
+  }
   cands.sort((a, b) => b.score - a.score);
   // Count consecutive qualifying polls so a one-poll blip can't take the board.
   const streaks = {};
   for (const c of cands) if (c.score >= t.minScore) streaks[c.hex] = (prev?.streaks?.[c.hex] ?? 0) + 1;
   const leader = cands.find((c) => c.score >= t.minScore &&
-    (streaks[c.hex] >= t.confirmPolls || t.confirmKinds.includes(c.kind) || c.hex === prev?.chosen?.hex)) ?? null;
+    (streaks[c.hex] >= t.confirmPolls || t.confirmKinds.includes(c.kind) || c.hex === card?.chosen?.hex)) ?? null;
 
   let chosen = leader, why = leader ? "highest score" : "nothing interesting: idle card";
   let lastQualified = leader ? ts : null, held = false;
 
-  if (prev?.chosen) {
-    const cur = cands.find((c) => c.hex === prev.chosen.hex);
+  if (card?.chosen) {
+    const cur = cands.find((c) => c.hex === card.chosen.hex);
     const qualifies = cur && cur.score >= t.minScore;
-    const lastOk = qualifies ? ts : prev.lastQualified ?? prev.since;
-    const graceMs = prev.chosen.trail ? Math.max(t.graceMs, t.trailGraceMs) : t.graceMs;
+    const lastOk = qualifies ? ts : card.lastQualified ?? card.since;
+    const graceMs = card.chosen.trail ? Math.max(t.graceMs, t.trailGraceMs) : t.graceMs;
     const inGrace = ts - lastOk <= graceMs;
-    const dwell = ts - prev.since;
+    const dwell = ts - card.since;
 
     if (qualifies || inGrace) {
       // The current card is still valid (or within its grace period).
       // Show its latest data if the aircraft is still reported.
       const current = qualifies ? cur
-        : { ...(cur || prev.chosen), score: prev.chosen.score, kind: prev.chosen.kind, status: prev.chosen.status, trail: prev.chosen.trail,
+        : { ...(cur || card.chosen), score: card.chosen.score, kind: card.chosen.kind, status: card.chosen.status, trail: card.chosen.trail,
             reasons: [`holding ${Math.round((ts - lastOk) / 1000)}s of ${graceMs / 1000}s grace`] };
       held = !qualifies;
       chosen = current;
@@ -418,7 +456,7 @@ export function decide(snapshot, baseView, prevAny = null, tuning = DEFAULT_TUNI
   }
   let outsideStreaks, shown = cands.slice(0, 8);
   if (view?.outside) {
-    const o = pickOutside(snapshot, view, prevAny, t);
+    const o = pickOutside(outsideSnapshot, view, prevAny, t);
     outsideStreaks = o.streaks;
     const was = prevAny?.chosen?.outside ? prevAny : null;
     const staying = was && o.chosen?.hex === was.chosen.hex;
