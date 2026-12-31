@@ -118,6 +118,24 @@ export function trailMinEl(view, ac, look) {
 // (2) a trail at least `overheadEl` up, anywhere; (3) the low window trails, only
 // when tier 2 is empty.
 export const TIERS = { windowEl: 10, overheadEl: 30 };
+// A trail also has to be worth turning to look at: this long still to come in
+// the window, and this many degrees of it drawn there.
+export const TRAIL_SHOW = { secs: 60, deg: 8 };
+/** How long a trail will stay in a window from `from` seconds ahead, and how
+ *  many degrees of sky it covers there, counting the two minutes already behind. */
+export function trailShow(view, ac, alt, wedge, from = 0) {
+  let secs = 0, deg = 0, last = null, gone = false;
+  for (let s = from - 120; s <= from + 300; s += 15) {
+    const p = predict(ac, alt, s);
+    if (!p) return null;
+    const l = lookAngles(view, p.lat, p.lon, p.alt);
+    const inside = inWedge(l.az, wedge) && l.el <= view.maxEl && l.nm <= (view.contrailNm ?? 35) && l.el >= trailMinEl(view, ac, l);
+    if (inside && last) deg += Math.hypot((((l.az - last.az + 540) % 360) - 180) * Math.cos((l.el * Math.PI) / 180), l.el - last.el);
+    last = inside ? l : null;
+    if (s > from) { if (!inside) gone = true; else if (!gone) secs += 15; }
+  }
+  return { secs, deg };
+}
 const litPoints = (view, look) => view.newScores ? PROPOSED.litStart - PROPOSED.perNm * look.nm : 250 + Math.max(0, 55 - look.nm) * 2;
 
 /** Score one aircraft. Returns null when it isn't worth the board at all. */
@@ -222,6 +240,11 @@ export function scoreAircraft(ac, view, ts = null, local = null) {
       score = Math.min(score, 100);
       reasons.push(`trail too low to see on this heading (under ${trailMinEl(view, ac, where).toFixed(0)}°)`);
     }
+    const show = where && trailShow(view, ac, alt, win === "rare" && entersIn === null ? view.rare : view.main, win === "main" ? 0 : entersIn ?? 0);
+    if (show && (show.secs < (view.trailSecs ?? TRAIL_SHOW.secs) || show.deg < (view.trailDeg ?? TRAIL_SHOW.deg))) {
+      score = Math.min(score, 100);
+      reasons.push(`too little trail to see (${show.secs}s left, ${show.deg.toFixed(0)}° of it)`);
+    }
   }
   // Nothing earns the board unless it can be seen now or within the look-ahead.
   // It stays in the candidate list, below the minimum score.
@@ -288,7 +311,10 @@ function keepHigh(was, ac, view, ts) {
   if (view.wx && (alt >= view.wx.ceilingMsl || look.nm > view.wx.visNm)) return null;
   const sun = sunEffect(view, look, alt, ts);
   if (sun === "glare") return null;
-  if (view.newScores && look.el < trailMinEl(view, ac, look)) return null;
+  if (view.newScores) {
+    const show = trailShow(view, ac, alt, win === "rare" ? view.rare : view.main);
+    if (look.el < trailMinEl(view, ac, look) || (show && show.secs < (view.trailSecs ?? TRAIL_SHOW.secs))) return null;
+  }
   // Scored as any high plane in the window, so a better one takes over.
   return { ...was, ac, alt, look, win, score: Math.round(view.newScores && sun === "lit" ? litPoints(view, look) : 250 + look.el * 3), kind: KIND.CONTRAIL, status: "HIGH OVERHEAD",
     countdownTo: null, countdownLabel: null, trail: sun === "lit", reasons: [`still in the window, ${look.el.toFixed(1)}° up`] };

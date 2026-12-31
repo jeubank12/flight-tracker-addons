@@ -261,7 +261,7 @@ export function startServer({ port, opts, dir, writer, ring, getView, version, l
           `${c.look ? `${Math.round(c.look.el)}deg ${Math.round(c.look.nm)}nm ` : ""}${c.score ?? ""}` : "clock";
         // &side=N&end=N try other lowest angles for a trail (crossing / head-on).
         const angle = (name) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
-        const proposed = { ...v, newScores: true, trailMinSide: angle("side"), trailMinEnd: angle("end"), windowEl: angle("windowEl"), overheadEl: angle("overheadEl") };
+        const proposed = { ...v, newScores: true, trailMinSide: angle("side"), trailMinEnd: angle("end"), windowEl: angle("windowEl"), overheadEl: angle("overheadEl"), trailSecs: angle("secs"), trailDeg: angle("deg") };
         const spans = [];
         let a = null, b = null, open = null;
         for (const snap of buildSnapshots(records)) {
