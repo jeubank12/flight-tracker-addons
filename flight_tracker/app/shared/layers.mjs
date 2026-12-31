@@ -8,7 +8,7 @@
 //
 // Within a layer the closest and lowest, by straight-line distance, wins.
 
-import { HIGH_FT, PLACES, distanceNm, lookAngles, seeRangeNm, sunEffect } from "./geo.mjs";
+import { HIGH_FT, PLACES, distanceNm, lookAngles, seeRangeNm, skyCeiling, sunEffect } from "./geo.mjs";
 import { isDark, sunSeparationDeg } from "./sun.mjs";
 import { KIND, landingCos } from "./ranker.mjs";
 
@@ -38,7 +38,7 @@ export function layerOf(ac, view, ts) {
   const sky = view.horizon?.[Math.round(look.az) % 360];
   const floor = Math.max(view.outsideMinEl ?? 5, typeof sky === "number" ? sky + (view.horizonMargin ?? 0.3) : view.minEl);
   if (look.el < floor) return null;
-  if (view.wx && (alt >= view.wx.ceilingMsl || look.nm > view.wx.visNm)) return null;
+  if (view.wx && (alt >= skyCeiling(view) || look.nm > view.wx.visNm)) return null;
 
   const emergency = ["7500", "7600", "7700"].includes(ac.squawk);
   const contrail = look.nm <= (view.contrailNm ?? 35) ? contrailValue(view, look, alt, ts) : 0;

@@ -19,3 +19,24 @@ test("with the proposed scores a sunlit contrail beats a low plane at its size l
   assert.ok(score(trail, p) > score(far, p));
   assert.ok(score(near, p) > score(trail, p));
 });
+
+test("proposed: only overcast hides a plane; a lower broken layer costs points, a high one none", async () => {
+  const { wxState } = await import("../shared/weather.mjs");
+  const r = rng();
+  const { home, view } = makeWorld(r);
+  const ts = timeWhere(home, (el) => el > 10);
+  const elevFt = Math.round(home.elevM / 0.3048);
+  const sky = (raw, cover, ceilingFt) => wxState([{ id: "K1", obsMs: ts, elevFt, visSm: null, ceilingFt, cover, raw }], ts);
+  const v = { ...view, horizon: null };
+  const ac = plane(home, midMain(v), 4, { alt_baro: elevFt + 6000 });
+  const score = (wx, newScores) => scoreAircraft(ac, { ...v, wx, newScores }, ts);
+  const broken = sky("METAR K1 SCT020 BKN040", "BKN", 4000), high = sky("METAR K1 BKN250", "BKN", 25000);
+  const overcast = sky("METAR K1 BKN030 OVC040", "BKN", 3000), clear = sky("METAR K1 CLR", null, null);
+  const hidden = (c) => !c || c.score <= 100;
+  assert.ok(hidden(score(broken, false)), "live: a broken layer hides it");
+  assert.equal(score(broken, true).score, score(clear, true).score - 150);
+  assert.ok(hidden(score(overcast, true)), "overcast still hides it");
+  const jet = plane(home, midMain(v), 10, { alt_baro: elevFt + 27000 }); // above the high layer
+  const under = (wx) => scoreAircraft(jet, { ...v, wx, newScores: true }, ts)?.score;
+  assert.equal(under(high), under(clear));
+});
